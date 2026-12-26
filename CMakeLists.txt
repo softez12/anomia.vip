@@ -37,6 +37,20 @@ target_include_directories(anomia PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_link_libraries(anomia PRIVATE
+    winhttp
+    winmm
+    ws2_32
+    crypt32
+    advapi32
+    user32
+    gdi32
+    d3d11
+    dxgi
+    d3dcompiler
+    opengl32
+)
+
 target_compile_options(anomia PRIVATE
     $<$<CONFIG:Release>:/O2 /GL>
 )
