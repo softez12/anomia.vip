@@ -1,0 +1,232 @@
+#include "visuals/hud.hpp"
+#include "config/config.hpp"
+#include "config/config_keys.hpp"
+#include "core/globals.hpp"
+#include <algorithm>
+
+namespace nl::features {
+
+Hud& Hud::Instance() {
+    static Hud hud;
+    return hud;
+}
+
+HitmarkerSettings Hud::Hitmarker() const {
+    HitmarkerSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kHitmarkerEnabled, false);
+    s.color = cfg.GetColor(cfg::keys::kHitmarkerColor, Color{});
+    s.kill_color = cfg.GetColor(cfg::keys::kHitmarkerKillColor, Color{});
+    s.size = cfg.GetFloat(cfg::keys::kHitmarkerSize, 10.f);
+    s.thickness = cfg.GetFloat(cfg::keys::kHitmarkerThickness, 2.f);
+    s.gap = cfg.GetFloat(cfg::keys::kHitmarkerGap, 4.f);
+    s.duration = cfg.GetFloat(cfg::keys::kHitmarkerDuration, 0.5f);
+    s.rotation = cfg.GetFloat(cfg::keys::kHitmarkerRotation, 0.f);
+    s.glow = cfg.GetBool(cfg::keys::kHitmarkerGlow, false);
+    s.glow_strength = cfg.GetFloat(cfg::keys::kHitmarkerGlowStrength, 0.f);
+    s.glow_size = cfg.GetFloat(cfg::keys::kHitmarkerGlowSize, 0.f);
+    s.outline = cfg.GetBool(cfg::keys::kHitmarkerOutline, false);
+    s.outline_color = cfg.GetColor(cfg::keys::kHitmarkerOutlineColor, Color{});
+    s.outline_size = cfg.GetFloat(cfg::keys::kHitmarkerOutlineSize, 0.f);
+    s.converge = cfg.GetBool(cfg::keys::kHitmarkerConverge, false);
+    s.converge_time = cfg.GetFloat(cfg::keys::kHitmarkerConvergeTime, 0.f);
+    s.drift = cfg.GetFloat(cfg::keys::kHitmarkerDrift, 0.f);
+    s.lines = cfg.GetInt(cfg::keys::kHitmarkerLines, 4);
+    s.fade_inner = cfg.GetFloat(cfg::keys::kHitmarkerFadeInner, 0.f);
+    s.fade_outer = cfg.GetFloat(cfg::keys::kHitmarkerFadeOuter, 0.f);
+    return s;
+}
+
+HitSoundSettings Hud::HitSounds() const {
+    HitSoundSettings s;
+    auto& cfg = Config::Instance();
+    s.hit_enabled = cfg.GetBool(cfg::keys::kHitsoundsHitEnabled, false);
+    s.hit_sound = cfg.GetInt(cfg::keys::kHitsoundsHitSound, 0);
+    s.hit_volume = cfg.GetFloat(cfg::keys::kHitsoundsHitVolume, 1.f);
+    s.kill_enabled = cfg.GetBool(cfg::keys::kHitsoundsKillEnabled, false);
+    s.kill_sound = cfg.GetInt(cfg::keys::kHitsoundsKillSound, 0);
+    s.kill_volume = cfg.GetFloat(cfg::keys::kHitsoundsKillVolume, 1.f);
+    return s;
+}
+
+KillEffectSettings Hud::KillEffect() const {
+    KillEffectSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kKillEffectEnabled, false);
+    s.type = cfg.GetInt(cfg::keys::kKillEffectType, 0);
+    s.color = cfg.GetColor(cfg::keys::kKillEffectColor, Color{});
+    s.count = cfg.GetInt(cfg::keys::kKillEffectCount, 1);
+    s.lifetime = cfg.GetFloat(cfg::keys::kKillEffectLifetime, 1.f);
+    s.speed = cfg.GetFloat(cfg::keys::kKillEffectSpeed, 1.f);
+    s.spread = cfg.GetFloat(cfg::keys::kKillEffectSpread, 1.f);
+    s.strength = cfg.GetFloat(cfg::keys::kKillEffectStrength, 1.f);
+    s.glow = cfg.GetBool(cfg::keys::kKillEffectGlow, false);
+    return s;
+}
+
+HitEffectSettings Hud::HitEffect() const {
+    HitEffectSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kHitEffectEnabled, false);
+    s.duration = cfg.GetFloat(cfg::keys::kHitEffectDuration, 0.5f);
+    s.strength = cfg.GetFloat(cfg::keys::kHitEffectStrength, 1.f);
+    return s;
+}
+
+IndicatorsSettings Hud::Indicators() const {
+    IndicatorsSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kIndicatorsEnabled, false);
+    s.bomb_indicator = cfg.GetBool(cfg::keys::kIndicatorsBombIndicator, false);
+    s.defuse_indicator = cfg.GetBool(cfg::keys::kIndicatorsDefuseIndicator, false);
+    s.rescue_indicator = cfg.GetBool(cfg::keys::kIndicatorsRescueIndicator, false);
+    s.double_tap_hide_if_restricted = cfg.GetBool(cfg::keys::kIndicatorsDoubleTapHideIfRestricted, false);
+    s.jump_bug_only_on_fail = cfg.GetBool(cfg::keys::kIndicatorsJumpBugOnlyOnFail, false);
+    s.color_normal = cfg.GetColor(cfg::keys::kIndicatorsColorNormal, Color{});
+    s.color_success = cfg.GetColor(cfg::keys::kIndicatorsColorSuccess, Color{});
+    s.color_fail = cfg.GetColor(cfg::keys::kIndicatorsColorFail, Color{});
+    s.rescue_color = cfg.GetColor(cfg::keys::kIndicatorsRescueColor, Color{});
+    s.background_opacity = cfg.GetFloat(cfg::keys::kIndicatorsBackgroundOpacity, 1.f);
+    s.line_opacity = cfg.GetFloat(cfg::keys::kIndicatorsLineOpacity, 1.f);
+    s.min_damage_display_value = cfg.GetFloat(cfg::keys::kIndicatorsMinDamageDisplayValue, 0.f);
+    s.defuse_in_time = cfg.GetBool(cfg::keys::kIndicatorsDefuseInTime, false);
+    s.defuse_too_late = cfg.GetBool(cfg::keys::kIndicatorsDefuseTooLate, false);
+    return s;
+}
+
+WatermarkSettings Hud::Watermark() const {
+    WatermarkSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kWatermarkEnabled, false);
+    s.anchor = cfg.GetInt(cfg::keys::kWatermarkAnchor, 0);
+    s.position = cfg.GetInt(cfg::keys::kWatermarkPosition, 0);
+    s.density = cfg.GetInt(cfg::keys::kWatermarkDensity, 0);
+    s.brand = cfg.GetBool(cfg::keys::kWatermarkBrand, false);
+    s.avatar = cfg.GetBool(cfg::keys::kWatermarkAvatar, false);
+    s.display_avatar = cfg.GetBool(cfg::keys::kWatermarkDisplayAvatar, false);
+    s.fps_statistics = cfg.GetBool(cfg::keys::kWatermarkFpsStatistics, false);
+    s.fps_instability = cfg.GetBool(cfg::keys::kWatermarkFpsInstability, false);
+    s.ram_details = cfg.GetBool(cfg::keys::kWatermarkRamDetails, false);
+    s.move_hud = cfg.GetBool(cfg::keys::kWatermarkMoveHud, false);
+    s.prediction_units = cfg.GetBool(cfg::keys::kWatermarkPredictionUnits, false);
+    s.max_cpu_load = cfg.GetFloat(cfg::keys::kWatermarkMaxCpuLoad, 0.f);
+    s.max_cpu_frequency = cfg.GetFloat(cfg::keys::kWatermarkMaxCpuFrequency, 0.f);
+    s.color_warning = cfg.GetColor(cfg::keys::kWatermarkColorWarning, Color{});
+    s.color_critical = cfg.GetColor(cfg::keys::kWatermarkColorCritical, Color{});
+    return s;
+}
+
+HotkeyListSettings Hud::HotkeyList() const {
+    HotkeyListSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kHotkeyListEnabled, false);
+    s.dynamic_header = cfg.GetBool(cfg::keys::kHotkeyListDynamicHeader, false);
+    s.right_aligned = cfg.GetBool(cfg::keys::kHotkeyListRightAligned, false);
+    s.style = cfg.GetInt(cfg::keys::kHotkeyListStyle, 0);
+    s.x = cfg.GetFloat(cfg::keys::kHotkeyListX, 0.f);
+    s.y = cfg.GetFloat(cfg::keys::kHotkeyListY, 0.f);
+    return s;
+}
+
+SpectatorsSettings Hud::Spectators() const {
+    SpectatorsSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kSpectatorsEnabled, false);
+    s.side = cfg.GetInt(cfg::keys::kSpectatorsSide, 0);
+    return s;
+}
+
+BombTextSettings Hud::BombText() const {
+    BombTextSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kBombTextEnabled, false);
+    s.text = cfg.GetString(cfg::keys::kBombTextText, "");
+    s.color = cfg.GetColor(cfg::keys::kBombTextColor, Color{});
+    return s;
+}
+
+EventLogSettings Hud::EventLog() const {
+    EventLogSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kMiscEventLog, false);
+    s.background = cfg.GetBool(cfg::keys::kMiscEventLogBackground, false);
+    s.bg_color = cfg.GetColor(cfg::keys::kMiscEventLogBgColor, Color{});
+    s.text_color = cfg.GetColor(cfg::keys::kMiscEventLogTextColor, Color{});
+    s.shadow_color = cfg.GetColor(cfg::keys::kMiscEventLogShadowColor, Color{});
+    s.hide_icons = cfg.GetBool(cfg::keys::kMiscEventLogHideIcons, false);
+    s.icons = cfg.GetBool(cfg::keys::kMiscEventLogIcons, false);
+    s.reduce_motion = cfg.GetBool(cfg::keys::kMiscEventLogReduceMotion, false);
+    s.line_opacity = cfg.GetFloat(cfg::keys::kMiscEventLogLineOpacity, 1.f);
+    s.scale = cfg.GetFloat(cfg::keys::kMiscEventLogScale, 1.f);
+    s.x = cfg.GetFloat(cfg::keys::kMiscEventLogX, 0.f);
+    s.y = cfg.GetFloat(cfg::keys::kMiscEventLogY, 0.f);
+    return s;
+}
+
+LogSettings Hud::BuyLog() const {
+    LogSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kMiscBuyLog, false);
+    s.output = cfg.GetInt(cfg::keys::kMiscBuyLogOutput, 0);
+    s.who = cfg.GetBool(cfg::keys::kMiscBuyLogWho, false);
+    return s;
+}
+
+LogSettings Hud::HitLog() const {
+    LogSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kMiscHitLog, false);
+    s.output = cfg.GetInt(cfg::keys::kMiscHitLogOutput, 0);
+    return s;
+}
+
+LogSettings Hud::HurtLog() const {
+    LogSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kMiscHurtLog, false);
+    s.output = cfg.GetInt(cfg::keys::kMiscHurtLogOutput, 0);
+    return s;
+}
+
+MediaSettings Hud::Media() const {
+    MediaSettings s;
+    auto& cfg = Config::Instance();
+    s.enabled = cfg.GetBool(cfg::keys::kMediaEnabled, false);
+    s.hide_idle = cfg.GetBool(cfg::keys::kMediaHideIdle, false);
+    s.spin_cover = cfg.GetBool(cfg::keys::kMediaSpinCover, false);
+    s.x = cfg.GetFloat(cfg::keys::kMediaX, 0.f);
+    s.y = cfg.GetFloat(cfg::keys::kMediaY, 0.f);
+    return s;
+}
+
+void Hud::OnHit(int damage, bool lethal) {
+    hits_.push_back({damage, lethal, Globals::Frame().curtime});
+    last_hit_time_ = Globals::Frame().curtime;
+}
+
+void Hud::OnKill() {
+    OnHit(0, true);
+}
+
+void Hud::OnDamageTaken(int damage, int attacker) {
+    (void)damage;
+    (void)attacker;
+}
+
+void Hud::OnEvent(const char* name, const void* payload) {
+    (void)name;
+    (void)payload;
+}
+
+void Hud::Run() {
+    const float now = Globals::Frame().curtime;
+    hits_.erase(std::remove_if(hits_.begin(), hits_.end(), [now](const HitEntry& e) {
+        return now - e.time > 2.f;
+    }), hits_.end());
+}
+
+void Hud::Render() {
+    if (hits_.empty()) return;
+}
+
+} // namespace nl::features
