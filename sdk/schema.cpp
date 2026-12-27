@@ -110,6 +110,7 @@ uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t
     if (cached != cache_.end()) return cached->second;
 
     uint32_t offset = fallback;
+    if (!trusted_) return fallback; // schema distrusted: fallbacks only (cache already checked above)
     if (type_scope_) {
         using FindClassFn = void* (*)(void*, const char*, void**);
         auto** scope_vtable = nl::mem::IsReadable(type_scope_, sizeof(void*))
@@ -145,6 +146,18 @@ uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t
     }
     cache_[hash] = offset;
     return offset;
+}
+
+void Schema::SetTrusted(bool trusted) {
+    if (trusted_ == trusted) return;
+    trusted_ = trusted;
+    if (!trusted_) cache_.clear(); // drop possibly-garbage schema reads
+}
+
+void Schema::ForceOffset(const char* class_name, const char* field_name, uint32_t offset) {
+    if (!class_name || !field_name) return;
+    const std::string key = std::string(class_name) + "::" + field_name;
+    cache_[Fnv1a(key.c_str())] = offset;
 }
 
 bool Schema::Dump(const char* path) const {

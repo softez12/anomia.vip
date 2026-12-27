@@ -183,6 +183,34 @@ void Runtime::ResolveSchema() {
         const bool sane = hp != 0 && fl != 0 && hp < 0x20000 && fl < 0x20000;
         Log::Info("runtime", "[runtime] schema resolved | health=+0x%x flags=+0x%x %s",
                   hp, fl, sane ? "OK" : "SUSPECT (fallbacks in use)");
+#ifdef NL_HAVE_DUMP_OFFSETS
+        // Cross-check schema offsets against the CI dump. A walker with a
+        // wrong struct layout returns plausible-but-wrong offsets that
+        // silently override correct fallbacks (hp/flags read as 0) - that
+        // must be detected, not trusted.
+        struct Probe {
+            const char* cls;
+            const char* field;
+            uint32_t dump;
+        };
+        static constexpr Probe kProbes[] = {
+            {"C_BaseEntity", "m_iHealth", dumpfb::kHealth},
+            {"C_BaseEntity", "m_fFlags", dumpfb::kFlags},
+            {"C_BaseEntity", "m_iTeamNum", dumpfb::kTeamNum},
+            {"C_CSPlayerPawn", "m_ArmorValue", dumpfb::kArmor},
+            {"CCSPlayerController", "m_hPlayerPawn", dumpfb::kPlayerPawnHandle},
+        };
+        int matches = 0;
+        for (const Probe& probe : kProbes) {
+            if (Schema::Instance().Offset(probe.cls, probe.field, 0xFFFFFFFFu) == probe.dump) ++matches;
+        }
+        Log::Info("runtime", "[runtime] schema probe: %d/%zu offsets match dump", matches,
+                  sizeof(kProbes) / sizeof(kProbes[0]));
+        if (matches < 3) {
+            Schema::Instance().SetTrusted(false);
+            Log::Error("error", "schema distrusted (probe mismatch) - using dump fallbacks");
+        }
+#endif
     }
 }
 
@@ -384,6 +412,43 @@ bool Runtime::UpdateFrame() {
     frame.scoped = local.is_scoped();
     frame.max_clients = 64;
     frame.highest_entity_index = highest_entity_index_;
+
+    // Health/flags reading as 0 while a pawn exists almost always means a
+    // wrong field offset (distrusted schema or stale dump). Calibrate the
+    // health offset directly on the live pawn: an int in [1,100] whose
+    // dump-relative neighbours look like life_state==0 and team in {2,3}.
+    if (frame.in_game && frame.local_health == 0 && local_pawn_) {
+        static unsigned long s_last_calib_ms = 0;
+        const unsigned long now_ms = static_cast<unsigned long>(GetTickCount());
+        if (now_ms - s_last_calib_ms >= 1000) {
+            s_last_calib_ms = now_ms;
+#ifdef NL_HAVE_DUMP_OFFSETS
+            constexpr uint32_t kDeltaLife = dumpfb::kLifeState - dumpfb::kHealth;
+            constexpr uint32_t kDeltaTeam = dumpfb::kTeamNum - dumpfb::kHealth;
+#else
+            constexpr uint32_t kDeltaLife = 8;
+            constexpr uint32_t kDeltaTeam = 0x9B;
+#endif
+            const auto* pawn = static_cast<const uint8_t*>(local_pawn_);
+            for (uint32_t off = 0x100; off <= 0x1000; off += 4) {
+                const int hp = nl::mem::ReadSafe<int>(pawn + off, 0);
+                if (hp < 1 || hp > 100) continue;
+                const uint8_t life = nl::mem::ReadSafe<uint8_t>(pawn + off + kDeltaLife, 0xFF);
+                const uint8_t team = nl::mem::ReadSafe<uint8_t>(pawn + off + kDeltaTeam, 0);
+                if (life == 0 && (team == 2 || team == 3)) {
+                    Schema::Instance().ForceOffset("C_BaseEntity", "m_iHealth", off);
+                    Schema::Instance().ForceOffset("C_BaseEntity", "m_iTeamNum", off + kDeltaTeam);
+                    Schema::Instance().ForceOffset("C_BaseEntity", "m_lifeState", off + kDeltaLife);
+                    Log::Info("runtime", "[runtime] calibrated health offset +0x%x (hp=%d team=%d)",
+                              off, hp, team);
+                    frame.local_health = local.health();
+                    frame.local_team = local.team();
+                    frame.alive = frame.local_health > 0;
+                    break;
+                }
+            }
+        }
+    }
 
     // Crosshair target (schema-only: the field was removed from current
     // builds, so it stays -1 unless the resolver finds it again).

@@ -9,6 +9,7 @@
 #include "hooks/create_move.hpp"
 #include "core/globals.hpp"
 #include "sdk/runtime.hpp"
+#include "sdk/schema.hpp"
 #include <cstdio>
 #include "visuals/visuals.hpp"
 #include "menu/binds.hpp"
@@ -168,12 +169,12 @@ void ImGuiLayer::Render() {
             char buf[320];
             ImDrawList* fg = ImGui::GetForegroundDrawList();
             const bool ok = rt.resolved() && fr.in_game && fr.local_health > 0;
-            std::snprintf(buf, sizeof(buf), "RUNTIME %s (src=%s) pawn=%p", ok ? "OK" : "FAIL",
-                          rt.source_name(), rt.local_pawn());
+            std::snprintf(buf, sizeof(buf), "RUNTIME %s (src=%s schema=%s) pawn=%p", ok ? "OK" : "FAIL",
+                          rt.source_name(), sdk::Schema::Instance().trusted() ? "OK" : "BAD", rt.local_pawn());
             fg->AddText(ImVec2(12.f, 44.f), ok ? IM_COL32(126, 211, 33, 255) : IM_COL32(255, 70, 60, 255), buf);
-            std::snprintf(buf, sizeof(buf), "ctrl=%p in_game=%d alive=%d hp=%d flags=0x%x tick=%d",
+            std::snprintf(buf, sizeof(buf), "ctrl=%p in_game=%d alive=%d hp=%d team=%d flags=0x%x tick=%d",
                           rt.local_controller(), fr.in_game ? 1 : 0, fr.alive ? 1 : 0,
-                          fr.local_health, fr.flags, fr.tick);
+                          fr.local_health, fr.local_team, fr.flags, fr.tick);
             fg->AddText(ImVec2(12.f, 62.f), IM_COL32(255, 210, 50, 255), buf);
         }
     }
