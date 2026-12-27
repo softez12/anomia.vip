@@ -13,6 +13,7 @@ public:
     static Runtime& Instance();
     bool Resolve();
     bool resolved() const { return resolved_; }
+    const char* source_name() const { return source_; } // "rva" | "pattern" | "none"
 
     void* entity_system() const { return entity_system_; }
     void* local_controller() const { return local_controller_; }
@@ -57,6 +58,7 @@ private:
     void* global_vars_ = nullptr;
 
     bool resolved_ = false;
+    const char* source_ = "none";
     bool schema_tried_ = false;
     int highest_entity_index_ = 64;
     unsigned long last_resolve_try_ms_ = 0;

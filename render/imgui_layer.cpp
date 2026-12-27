@@ -7,6 +7,9 @@
 #include "render/imgui_layer.hpp"
 #include "core/log.hpp"
 #include "hooks/create_move.hpp"
+#include "core/globals.hpp"
+#include "sdk/runtime.hpp"
+#include <cstdio>
 #include "visuals/visuals.hpp"
 #include "menu/binds.hpp"
 #include "menu/menu.hpp"
@@ -152,6 +155,24 @@ void ImGuiLayer::Render() {
 
     menu::Menu::Instance().Render();
     features::Visuals::Instance().OnRender();
+
+    // Live runtime status (visible while the menu is open): shows whether
+    // game globals resolved and the local player was found, so a dead
+    // feature set can be diagnosed from a screenshot.
+    if (menu::Menu::Instance().visible()) {
+        auto& rt = sdk::Runtime::Instance();
+        const auto& fr = Globals::Frame();
+        char buf[320];
+        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        std::snprintf(buf, sizeof(buf), "runtime=%s resolved=%d pawn=%p ctrl=%p entity=%p",
+                      rt.source_name(), rt.resolved() ? 1 : 0, rt.local_pawn(),
+                      rt.local_controller(), rt.entity_system());
+        fg->AddText(ImVec2(12.f, 44.f), IM_COL32(126, 211, 33, 255), buf);
+        std::snprintf(buf, sizeof(buf), "in_game=%d alive=%d hp=%d team=%d flags=0x%x tick=%d ping_ok=%d",
+                      fr.in_game ? 1 : 0, fr.alive ? 1 : 0, fr.local_health, fr.local_team,
+                      fr.flags, fr.tick, fr.in_game && fr.local_health > 0 ? 1 : 0);
+        fg->AddText(ImVec2(12.f, 62.f), IM_COL32(255, 210, 50, 255), buf);
+    }
 }
 
 void ImGuiLayer::EndFrame() {

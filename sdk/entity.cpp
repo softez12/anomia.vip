@@ -1,4 +1,7 @@
 #include "sdk/entity.hpp"
+#if __has_include("sdk/dump_offsets.hpp")
+#include "sdk/dump_offsets.hpp"
+#endif
 #include "core/memory.hpp"
 #include "sdk/runtime.hpp"
 #include "sdk/schema.hpp"
@@ -14,6 +17,9 @@ namespace {
 // Fallback offsets captured from the cs2-dumper schema dump (Dec 2026).
 // Schema resolution takes precedence at runtime; these are only used when
 // the SchemaSystem walk fails.
+#if __has_include("sdk/dump_offsets.hpp")
+namespace fb = ::sdk::dumpfb;
+#else
 namespace fb {
 inline constexpr uint32_t kHealth = 0x34C;              // C_BaseEntity::m_iHealth
 inline constexpr uint32_t kTeamNum = 0x3E7;             // C_BaseEntity::m_iTeamNum (uint8)
@@ -43,6 +49,7 @@ inline constexpr uint32_t kHasHelmet = 0x49;            // CCSPlayer_ItemService
 inline constexpr uint32_t kHasDefuser = 0x48;           // CCSPlayer_ItemServices::m_bHasDefuser
 inline constexpr uint32_t kDuckAmount = 0x40C;          // CCSPlayer_MovementServices::m_flDuckAmount
 } // namespace fb
+#endif
 
 uint32_t ResolveOff(std::initializer_list<const char*> classes, const char* field) {
     for (const char* cls : classes) {

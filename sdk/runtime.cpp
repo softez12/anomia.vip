@@ -12,6 +12,9 @@
 #include "sdk/interfaces.hpp"
 #include "sdk/schema.hpp"
 #include "sdk/sdk_globals.hpp"
+#if __has_include("sdk/dump_offsets.hpp")
+#include "sdk/dump_offsets.hpp"
+#endif
 
 #include <cmath>
 #include <cstring>
@@ -37,6 +40,9 @@ uint32_t SchemaOff(std::initializer_list<const char*> classes, const char* field
 // client.dll global RVAs from the cs2-dumper output (regenerated daily;
 // values below captured from the Dec 2026 dump). The game updates move
 // these, hence the signature-scan fallback in ResolvePattern().
+#if __has_include("sdk/dump_offsets.hpp")
+namespace rva = ::sdk::dump;
+#else
 namespace rva {
 inline constexpr uintptr_t kEntityList = 0x27145B0;
 inline constexpr uintptr_t kLocalPlayerController = 0x2536300;
@@ -47,6 +53,7 @@ inline constexpr uintptr_t kCsgoInput = 0x2574560;
 inline constexpr uintptr_t kGlobalVars = 0x222AAD0;
 inline constexpr uint32_t kHighestEntityIndex = 0x2120; // inside CGameEntitySystem
 } // namespace rva
+#endif
 
 // Sanity-check a candidate CGameEntitySystem pointer: header fields must
 // look plausible, otherwise the source (stale RVA / wrong pattern match)
@@ -211,6 +218,7 @@ bool Runtime::Resolve() {
     }
 
     resolved_ = ok;
+    source_ = ok ? source : "none";
     if (resolved_) {
         Log::Info("runtime", "[runtime] globals resolved via %s | entity=%p controller=%p input=%p viewmtx=%p",
                   source, entity_system_, local_controller_, csgo_input_, view_matrix_global_);
@@ -265,7 +273,11 @@ void* Runtime::GetController(int index) const {
 
 void* Runtime::GetPawnFromController(void* controller) const {
     if (!controller || !nl::mem::IsReadable(controller, 0x100)) return nullptr;
+#ifdef NL_HAVE_DUMP_OFFSETS
+    const uint32_t off = SchemaOff({"CCSPlayerController"}, "m_hPlayerPawn", dumpfb::kPlayerPawnHandle);
+#else
     const uint32_t off = SchemaOff({"CCSPlayerController"}, "m_hPlayerPawn", 0x92C);
+#endif
     const uint32_t handle = nl::mem::ReadSafe<uint32_t>(static_cast<uint8_t*>(controller) + off, 0);
     if (!handle) return nullptr;
     return GetEntityByIndex(static_cast<int>(handle & 0x7FFF));
