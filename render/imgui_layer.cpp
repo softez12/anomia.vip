@@ -7,6 +7,7 @@
 #include "render/imgui_layer.hpp"
 #include "core/log.hpp"
 #include "visuals/visuals.hpp"
+#include "menu/binds.hpp"
 #include "menu/menu.hpp"
 #include "imgui.h"
 #include "backends/imgui_impl_dx11.h"

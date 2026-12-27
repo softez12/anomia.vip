@@ -1,14 +1,162 @@
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "hooks/create_move.hpp"
+#include "config/config.hpp"
+#include "config/config_keys.hpp"
 #include "core/globals.hpp"
 #include "core/log.hpp"
+#include "core/memory.hpp"
 #include "antiaim/antiaim.hpp"
 #include "legit/legitbot.hpp"
+#include "menu/binds.hpp"
 #include "misc/misc.hpp"
 #include "movement/movement.hpp"
 #include "rage/ragebot.hpp"
+#include "sdk/runtime.hpp"
+#include "sdk/view.hpp"
 #include "visuals/visuals.hpp"
+#include <cmath>
 
 namespace nl::hooks {
+
+namespace {
+
+using CreateMoveFn = void(__fastcall*)(void*, int, bool);
+
+CreateMoveFn g_original = nullptr;
+CreateMoveHook* g_hook = nullptr;
+sdk::Runtime* g_runtime = nullptr;
+
+// Usercmd button bits as used by the feature modules.
+constexpr int kInAttack = 1 << 0;
+constexpr int kInJump = 1 << 1;
+constexpr int kInDuck = 1 << 2;
+constexpr int kInForward = 1 << 3;
+constexpr int kInBack = 1 << 4;
+constexpr int kInUse = 1 << 5;
+constexpr int kInMoveLeft = 1 << 9;
+constexpr int kInMoveRight = 1 << 10;
+constexpr int kInReload = 1 << 11;
+
+bool KeyDown(int vk) {
+    return (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+// Buttons the player is physically holding right now.
+int SeedButtons() {
+    int buttons = 0;
+    if (KeyDown(VK_LBUTTON)) buttons |= kInAttack;
+    if (KeyDown(VK_SPACE)) buttons |= kInJump;
+    if (KeyDown(VK_LCONTROL) || KeyDown(VK_RCONTROL)) buttons |= kInDuck;
+    if (KeyDown('W')) buttons |= kInForward;
+    if (KeyDown('S')) buttons |= kInBack;
+    if (KeyDown('E')) buttons |= kInUse;
+    if (KeyDown('A')) buttons |= kInMoveLeft;
+    if (KeyDown('D')) buttons |= kInMoveRight;
+    if (KeyDown('R')) buttons |= kInReload;
+    return buttons;
+}
+
+void SendKey(WORD vk, bool down) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = vk;
+    in.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    SendInput(1, &in, sizeof(in));
+}
+
+void SendMouseLeft(bool down) {
+    INPUT in{};
+    in.type = INPUT_MOUSE;
+    in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+    SendInput(1, &in, sizeof(in));
+}
+
+// Apply the feature-modified mirror back to real input. Buttons are synced
+// against the physically-held state; jump is pulsed (edge-triggered in the
+// engine). Movement vectors written by features have no build-independent
+// channel to the engine command, so only buttons + view angles are applied.
+void ApplyButtons(int desired, int physical) {
+    auto sync_key = [&](int bit, WORD vk) {
+        const bool want = (desired & bit) != 0;
+        const bool have = (physical & bit) != 0;
+        if (want != have) SendKey(vk, want);
+    };
+    sync_key(kInDuck, VK_CONTROL);
+    sync_key(kInForward, 'W');
+    sync_key(kInBack, 'S');
+    sync_key(kInUse, 'E');
+    sync_key(kInMoveLeft, 'A');
+    sync_key(kInMoveRight, 'D');
+    sync_key(kInReload, 'R');
+
+    const bool want_attack = (desired & kInAttack) != 0;
+    const bool have_attack = (physical & kInAttack) != 0;
+    if (want_attack != have_attack) SendMouseLeft(want_attack);
+
+    // Jump: pulse only when the feature wants it but the player is not
+    // already holding space (holding space lets the engine handle it).
+    if ((desired & kInJump) != 0 && (physical & kInJump) == 0) {
+        SendKey(VK_SPACE, true);
+        SendKey(VK_SPACE, false);
+    }
+}
+
+float NormalizeYaw(float yaw) {
+    while (yaw > 180.f) yaw -= 360.f;
+    while (yaw < -180.f) yaw += 360.f;
+    return yaw;
+}
+
+void __fastcall HookedCreateMove(void* input, int slot, bool active) {
+    // The engine must run its own CreateMove first (creates the command).
+    if (g_original) g_original(input, slot, active);
+
+    if (!g_hook || !g_runtime) return;
+    if (!g_runtime->UpdateFrame()) return;
+
+    auto& frame = Globals::Frame();
+    menu::Binds::Instance().Update();
+
+    // Seed the feature mirror from the live state.
+    static sdk::CUserCmd mirror;
+    const QAngle seed_angles = g_runtime->view_angles();
+    const int seed_buttons = SeedButtons();
+    mirror = sdk::CUserCmd{};
+    mirror.view_angles = seed_angles;
+    mirror.buttons = seed_buttons;
+    mirror.tick_count = frame.tick;
+    mirror.command_number = frame.tick;
+
+    g_hook->OnCreateMove(&mirror);
+
+    // Sanitize feature output before applying anything.
+    g_hook->SanitizeVec(mirror.forward_move, 450.f);
+    g_hook->SanitizeVec(mirror.left_move, 450.f);
+    g_hook->SanitizeVec(mirror.up_move, 450.f);
+    mirror.view_angles.pitch = std::clamp(mirror.view_angles.pitch, -89.f, 89.f);
+    if (!std::isfinite(mirror.view_angles.yaw)) mirror.view_angles.yaw = seed_angles.yaw;
+    mirror.view_angles.yaw = NormalizeYaw(mirror.view_angles.yaw);
+    mirror.view_angles.roll = 0.f;
+
+    ApplyButtons(mirror.buttons, seed_buttons);
+
+    // View angles: apply the aim delta as relative mouse motion. Skipped
+    // while antiaim is enabled — its angles are meant to be fake-only and
+    // rotating the real view would just spin the camera.
+    auto& cfg = Config::Instance();
+    if (!cfg.GetBool(cfg::keys::kAntiaimEnabled, false)) {
+        const float dyaw = NormalizeYaw(mirror.view_angles.yaw - seed_angles.yaw);
+        const float dpitch = mirror.view_angles.pitch - seed_angles.pitch;
+        if (std::fabs(dyaw) > 0.01f || std::fabs(dpitch) > 0.01f) {
+            sdk::View::Instance().SetViewAngles(mirror.view_angles);
+        }
+    }
+}
+
+} // namespace
 
 CreateMoveHook& CreateMoveHook::Instance() {
     static CreateMoveHook hook;
@@ -16,12 +164,39 @@ CreateMoveHook& CreateMoveHook::Instance() {
 }
 
 bool CreateMoveHook::Install() {
+    if (installed_) return true;
+
+    auto& runtime = sdk::Runtime::Instance();
+    if (!runtime.Resolve() || !runtime.csgo_input() ||
+        !nl::mem::IsReadable(runtime.csgo_input(), sizeof(void*))) {
+        Log::Info("hooks", "[hooks] CreateMove deferred — CCSGOInput not ready yet");
+        return false;
+    }
+
+    g_runtime = &runtime;
+    g_hook = this;
+
+    hook_ = std::make_unique<Hook>();
+    if (!hook_->InstallVTable(runtime.csgo_input(), kCreateMoveIndex,
+                               reinterpret_cast<void*>(&HookedCreateMove), "CreateMove")) {
+        Log::Error("hooks", "CreateMove vtable hook failed (index %u)", kCreateMoveIndex);
+        hook_.reset();
+        return false;
+    }
+    g_original = reinterpret_cast<CreateMoveFn>(hook_->original());
+
     installed_ = true;
-    Log::Info("hooks", "[hooks] CreateMove installed");
-    return installed_;
+    Log::Info("hooks", "[hooks] CreateMove installed | input=%p index=%u original=%p",
+              runtime.csgo_input(), kCreateMoveIndex, reinterpret_cast<void*>(g_original));
+    return true;
 }
 
 void CreateMoveHook::Remove() {
+    if (hook_) {
+        hook_->Remove();
+        hook_.reset();
+    }
+    g_original = nullptr;
     installed_ = false;
 }
 
@@ -37,6 +212,16 @@ void CreateMoveHook::OnCreateMove(sdk::CUserCmd* cmd) {
     features::Antiaim::Instance().Run(cmd);
     features::Movement::Instance().Run(cmd);
     features::Misc::Instance().Run(cmd);
+    features::Visuals::Instance().Run();
+}
+
+void CreateMoveHook::SanitizeVec(Vec3& v, float max_abs) {
+    if (!std::isfinite(v.x)) v.x = 0.f;
+    if (!std::isfinite(v.y)) v.y = 0.f;
+    if (!std::isfinite(v.z)) v.z = 0.f;
+    v.x = std::clamp(v.x, -max_abs, max_abs);
+    v.y = std::clamp(v.y, -max_abs, max_abs);
+    v.z = std::clamp(v.z, -max_abs, max_abs);
 }
 
 } // namespace nl::hooks

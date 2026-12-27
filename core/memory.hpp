@@ -19,6 +19,7 @@ inline bool Write(void* address, const T& value) {
 }
 
 inline bool IsReadable(const void* address, size_t size) {
+    if (!address) return false;
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery(address, &mbi, sizeof(mbi))) {
         return false;
@@ -30,7 +31,21 @@ inline bool IsReadable(const void* address, size_t size) {
     if (protect == PAGE_NOACCESS || protect == PAGE_GUARD) {
         return false;
     }
-    return size <= mbi.RegionSize;
+    const uintptr_t offset = reinterpret_cast<uintptr_t>(address) - reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    return offset + size <= mbi.RegionSize;
+}
+
+template <typename T>
+inline bool TryRead(const void* address, T& out) {
+    if (!IsReadable(address, sizeof(T))) return false;
+    std::memcpy(&out, address, sizeof(T));
+    return true;
+}
+
+template <typename T>
+inline T ReadSafe(const void* address, T fallback = T{}) {
+    T value{};
+    return TryRead(address, value) ? value : fallback;
 }
 
 inline void* ResolveRipRelative(const uint8_t* instruction, size_t displacement_offset, size_t instruction_length) {

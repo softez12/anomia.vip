@@ -136,9 +136,18 @@ const ConfigValue* Config::Find(const std::string& key) const {
     return it == values_.end() ? nullptr : &it->second;
 }
 
-bool Config::GetBool(const std::string& key, bool fallback) const {
+bool Config::GetBoolRaw(const std::string& key, bool fallback) const {
     const auto* v = Find(key);
     return v && v->type == ConfigValue::Type::Bool ? v->b : fallback;
+}
+
+bool Config::GetBool(const std::string& key, bool fallback) const {
+    const auto* v = Find(key);
+    const bool value = v && v->type == ConfigValue::Type::Bool ? v->b : fallback;
+    if (!value) return false;
+    // Keybind gate: a bound feature is only "enabled" while its bind is active.
+    if (bind_gate_ && !bind_gate_(key)) return false;
+    return true;
 }
 
 int Config::GetInt(const std::string& key, int fallback) const {

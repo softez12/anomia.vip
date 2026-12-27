@@ -144,27 +144,10 @@ std::string BindConfigKey(const char* feature_key) {
     return std::string(feature_key) + "_bind";
 }
 
-// Features on the menu that expose a "[ ]" bind slot.
-const char* const kBindableKeys[] = {
-    cfg::keys::kMiscPanoramaExtensions,
-    cfg::keys::kFeaturesKnifeBot,
-    cfg::keys::kFeaturesZeusBot,
-    cfg::keys::kFeaturesLastSecondObjective,
-    cfg::keys::kGrenadeReleaseEnabled,
-    cfg::keys::kMovementAirstrafe,
-    cfg::keys::kMovementJumpbug,
-    cfg::keys::kNlMovementNoLandPenalty,
-    cfg::keys::kNlMovementRampBoost,
-    cfg::keys::kMovementEdgeJump,
-    cfg::keys::kNlMovementSlowWalk,
-    cfg::keys::kRagebotDoubleTap,
-};
 
 void SyncBindsToManager() {
-    for (const char* key : kBindableKeys) {
-        const Keybind bind = Config::Instance().GetKeybind(BindConfigKey(key));
-        if (bind.key > 0) Binds::Instance().Set(key, bind.key, bind.mode);
-    }
+    Binds::Instance().Clear();
+    Binds::Instance().SyncFromConfig();
 }
 
 void DrawCheckboxGlyph(ImDrawList* dl, const ImVec2& pos, bool on, bool enabled) {
@@ -202,7 +185,7 @@ void CheckRow(Menu* menu, RowState& s, const char* label, const char* key, bool 
         ImGui::PopID();
     }
 
-    bool value = key ? Config::Instance().GetBool(key, false) : false;
+    bool value = key ? Config::Instance().GetBoolRaw(key, false) : false;
     if (clicked && key) {
         value = !value;
         Config::Instance().SetBool(key, value);
@@ -214,22 +197,32 @@ void CheckRow(Menu* menu, RowState& s, const char* label, const char* key, bool 
         s.dl->AddText(ImVec2(s.x + 18.f, row_top + 2.5f), text_col, label);
     }
 
-    if (bind && key) {
-        const float bind_w = 56.f;
-        const ImVec2 bind_min(s.x + s.w - bind_w, row_top);
+    if (key) {
+        // Every feature row can be bound. LMB captures a key, RMB cycles
+        // the mode: hold -> toggle -> always. "*" marks toggle mode.
+        const float bind_w = 72.f;
+        const float bind_right = color_key ? (s.x + s.w - 24.f) : (s.x + s.w);
+        const ImVec2 bind_min(bind_right - bind_w, row_top);
         const bool capturing = menu && menu->IsCapturingBind(key);
         if (RowVisible(s, kRowH)) {
             const Keybind kb = Config::Instance().GetKeybind(BindConfigKey(key));
             std::string text;
             if (capturing) {
                 text = "[ ... ]";
+            } else if (kb.mode == 2) {
+                text = "[ ALWAYS ]";
             } else if (kb.key > 0) {
-                text = "[ " + KeyName(kb.key) + " ]";
+                text = "[ " + KeyName(kb.key) + (kb.mode == 1 ? "*" : "") + " ]";
             } else {
                 text = "[ ]";
             }
             const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
-            const ImU32 col = capturing ? IM_COL32(255, 210, 50, 255) : ColTextDim;
+            ImU32 col = ColTextDim;
+            if (capturing) {
+                col = IM_COL32(255, 210, 50, 255);
+            } else if (Binds::Instance().Active(key)) {
+                col = IM_COL32(126, 211, 33, 255);
+            }
             s.dl->AddText(ImVec2(bind_min.x + bind_w - ts.x, row_top + 2.5f), col, text.c_str());
         }
         if (RowVisible(s, kRowH) && menu) {
@@ -237,6 +230,12 @@ void CheckRow(Menu* menu, RowState& s, const char* label, const char* key, bool 
             ImGui::SetCursorScreenPos(bind_min);
             if (ImGui::InvisibleButton("##bind", ImVec2(bind_w, kRowH))) {
                 menu->StartBindCapture(key, static_cast<unsigned long>(GetTickCount()));
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                Keybind kb = Config::Instance().GetKeybind(BindConfigKey(key));
+                kb.mode = (kb.mode + 1) % 3;
+                Config::Instance().SetKeybind(BindConfigKey(key), kb);
+                Binds::Instance().Set(key, kb.key, kb.mode);
             }
             ImGui::PopID();
         }
@@ -964,19 +963,17 @@ void Menu::Render() {
             capturing_bind_.clear();
         } else if ((GetAsyncKeyState(VK_DELETE) & 0x8000) != 0) {
             Config::Instance().SetKeybind(BindConfigKey(feature_key.c_str()), Keybind{});
-            Binds::Instance().Clear();
-            SyncBindsToManager();
+            Binds::Instance().Remove(feature_key);
             capturing_bind_.clear();
         } else {
             for (int vk = 1; vk <= 255; ++vk) {
                 if (vk == VK_ESCAPE || vk == VK_DELETE) continue;
                 if (vk == VK_LBUTTON && now - capture_started_ms_ < 250) continue;
                 if ((GetAsyncKeyState(vk) & 0x8000) != 0) {
-                    Keybind bind;
+                    Keybind bind = Config::Instance().GetKeybind(BindConfigKey(feature_key.c_str()));
                     bind.key = vk;
-                    bind.mode = 0;
                     Config::Instance().SetKeybind(BindConfigKey(feature_key.c_str()), bind);
-                    Binds::Instance().Set(feature_key, vk, 0);
+                    Binds::Instance().Set(feature_key, vk, bind.mode);
                     capturing_bind_.clear();
                     break;
                 }

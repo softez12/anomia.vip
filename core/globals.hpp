@@ -25,6 +25,8 @@ struct FrameData {
     bool on_ground = false;
     int flags = 0;
     float velocity = 0.f;
+    float velocity_z = 0.f;      // vertical velocity (jumpbug / fall detection)
+    int crosshair_index = -1;    // entity index under the crosshair, -1 = none
     int weapon_id = 0;
     int weapon_def_index = 0;
     float weapon_range = 0.f;

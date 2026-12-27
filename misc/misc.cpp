@@ -1,3 +1,7 @@
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 #include "misc/misc.hpp"
 #include "config/config.hpp"
 #include "config/config_keys.hpp"

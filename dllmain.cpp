@@ -5,6 +5,8 @@
 #include "config/config.hpp"
 #include "core/globals.hpp"
 #include "core/log.hpp"
+#include "hooks/create_move.hpp"
+#include "menu/binds.hpp"
 #include "menu/menu.hpp"
 #include "render/renderer.hpp"
 

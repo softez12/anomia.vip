@@ -2,7 +2,11 @@
 #include "config/config.hpp"
 #include "config/config_keys.hpp"
 #include "core/globals.hpp"
+#include "render/draw.hpp"
+#include "imgui.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace nl::features {
 
@@ -226,7 +230,80 @@ void Hud::Run() {
 }
 
 void Hud::Render() {
-    if (hits_.empty()) return;
+    auto& draw = render::Draw::Instance();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const Vec2 center{display.x * 0.5f, display.y * 0.5f};
+    const float now = Globals::Frame().curtime;
+
+    // Crosshair hitmarkers.
+    const HitmarkerSettings hm = Hitmarker();
+    if (hm.enabled && !hits_.empty()) {
+        const HitEntry& last = hits_.back();
+        const float age = now - last.time;
+        const float dur = hm.duration > 0.f ? hm.duration : 0.5f;
+        if (age >= 0.f && age < dur) {
+            const float fade = 1.f - age / dur;
+            Color col = last.lethal ? hm.kill_color : hm.color;
+            if (col.a == 0) col = Color{255, 255, 255, static_cast<uint8_t>(255 * fade)};
+            col.a = static_cast<uint8_t>(col.a * fade);
+            const float gap = hm.gap > 0.f ? hm.gap : 4.f;
+            const float len = hm.size > 0.f ? hm.size : 10.f;
+            const float th = hm.thickness > 0.f ? hm.thickness : 2.f;
+            const float rot = hm.rotation * 0.01745329252f;
+            const float cs = std::cos(rot);
+            const float sn = std::sin(rot);
+            const int lines = hm.lines > 0 ? hm.lines : 4;
+            static constexpr float kDirs[8][2] = {{1, -1}, {-1, -1}, {1, 1}, {-1, 1},
+                                                  {0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+            for (int i = 0; i < lines && i < 8; ++i) {
+                const float dx = kDirs[i][0];
+                const float dy = kDirs[i][1];
+                const Vec2 a{center.x + (dx * gap) * cs - (dy * gap) * sn,
+                             center.y + (dx * gap) * sn + (dy * gap) * cs};
+                const Vec2 b{center.x + (dx * (gap + len)) * cs - (dy * (gap + len)) * sn,
+                             center.y + (dx * (gap + len)) * sn + (dy * (gap + len)) * cs};
+                draw.Line(a, b, col, th);
+            }
+        }
+    }
+
+    // Hit log / damage numbers near the crosshair.
+    if (!hits_.empty()) {
+        float y = center.y + 40.f;
+        for (auto it = hits_.rbegin(); it != hits_.rend() && y < center.y + 140.f; ++it) {
+            if (it->damage <= 0) continue;
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "-%d", it->damage);
+            const Vec2 ts = draw.MeasureText(buf);
+            const Color col = it->lethal ? Color{255, 80, 80, 255} : Color{255, 255, 255, 255};
+            draw.TextShadow({center.x - ts.x * 0.5f, y}, col, buf);
+            y += ts.y + 2.f;
+        }
+    }
+
+    // Watermark (top-left).
+    const WatermarkSettings wm = Watermark();
+    if (wm.enabled) {
+        const float fps = ImGui::GetIO().Framerate;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "anomia.vip | %.0f fps", fps);
+        Color col = wm.color_warning;
+        if (col.a == 0 && col.r == 0 && col.g == 0 && col.b == 0) col = Color{126, 211, 33, 255};
+        const Vec2 ts = draw.MeasureText(buf);
+        draw.RectFilled({8.f, 8.f}, {8.f + ts.x + 16.f, 8.f + ts.y + 8.f}, Color{12, 12, 16, 200});
+        draw.TextShadow({16.f, 12.f}, col, buf);
+    }
+
+    // Indicators: speed / velocity under the crosshair.
+    const IndicatorsSettings ind = Indicators();
+    if (ind.enabled) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%.0f u/s", Globals::Frame().velocity);
+        const Vec2 ts = draw.MeasureText(buf);
+        Color col = ind.color_normal;
+        if (col.a == 0 && col.r == 0 && col.g == 0 && col.b == 0) col = Color{255, 255, 255, 255};
+        draw.TextShadow({center.x - ts.x * 0.5f, center.y + 24.f}, col, buf);
+    }
 }
 
 } // namespace nl::features
