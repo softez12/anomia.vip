@@ -74,6 +74,21 @@ void SendMouseLeft(bool down) {
     SendInput(1, &in, sizeof(in));
 }
 
+// Tracked space state for bunnyhop: press-and-hold (not a same-tick pulse,
+// which polling-style input sampling can miss entirely) and only release
+// what WE pressed - never the player's own physical space hold.
+bool g_we_hold_space = false;
+volatile long g_tick_faults = 0;
+void SetSpaceHeld(bool held) {
+    if (held && !g_we_hold_space && !KeyDown(VK_SPACE)) {
+        SendKey(VK_SPACE, true);
+        g_we_hold_space = true;
+    } else if (!held && g_we_hold_space) {
+        SendKey(VK_SPACE, false);
+        g_we_hold_space = false;
+    }
+}
+
 // Apply the feature-modified mirror back to real input. Buttons are synced
 // against the physically-held state; jump is pulsed (edge-triggered in the
 // engine). Movement vectors written by features have no build-independent
@@ -96,12 +111,11 @@ void ApplyButtons(int desired, int physical) {
     const bool have_attack = (physical & kInAttack) != 0;
     if (want_attack != have_attack) SendMouseLeft(want_attack);
 
-    // Jump: pulse only when the feature wants it but the player is not
-    // already holding space (holding space lets the engine handle it).
-    if ((desired & kInJump) != 0 && (physical & kInJump) == 0) {
-        SendKey(VK_SPACE, true);
-        SendKey(VK_SPACE, false);
-    }
+    // Jump: tracked hold while the feature wants it (grounded frames),
+    // released when airborne. A down+up pulse within one tick can be
+    // missed by polling input sampling - a held key cannot.
+    (void)physical;
+    SetSpaceHeld((desired & kInJump) != 0);
 }
 
 float NormalizeYaw(float yaw) {
@@ -154,11 +168,9 @@ void RunFeatureTickBody() {
     // mirror/button-sync quirk can never silently eat the jump.
     {
         auto& cfg2 = Config::Instance();
-        if (cfg2.GetBool(cfg::keys::kMovementBunnyhop, false) && frame.alive && frame.on_ground &&
-            !KeyDown(VK_SPACE)) {
-            SendKey(VK_SPACE, true);
-            SendKey(VK_SPACE, false);
-        }
+        const bool want_bhop = cfg2.GetBool(cfg::keys::kMovementBunnyhop, false) && frame.alive &&
+                               frame.on_ground;
+        SetSpaceHeld(want_bhop);
     }
 
     // View angles: apply the aim delta as relative mouse motion. Skipped
@@ -177,10 +189,14 @@ void RunFeatureTickBody() {
 // Crash-proof entry point: feature code reads live game memory, so an
 // unexpected bad pointer must never take CS2 down with it. One fault
 // disables the tick for the rest of the session (and logs it).
+long FeatureTickFaults() {
+    return g_tick_faults;
+}
+
 void RunFeatureTick() {
     static volatile long s_last_ms = 0;
     static volatile long s_skip_until_ms = 0;
-    static volatile long s_faults = 0;
+    static volatile long& s_faults = g_tick_faults;
     static volatile long s_last_heartbeat_ms = 0;
     const long now = static_cast<long>(GetTickCount());
     if (now < s_skip_until_ms) return; // backing off after a fault

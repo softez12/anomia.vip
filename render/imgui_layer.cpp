@@ -172,9 +172,9 @@ void ImGuiLayer::Render() {
             std::snprintf(buf, sizeof(buf), "RUNTIME %s (src=%s schema=%s) pawn=%p", ok ? "OK" : "FAIL",
                           rt.source_name(), sdk::Schema::Instance().trusted() ? "OK" : "BAD", rt.local_pawn());
             fg->AddText(ImVec2(12.f, 44.f), ok ? IM_COL32(126, 211, 33, 255) : IM_COL32(255, 70, 60, 255), buf);
-            std::snprintf(buf, sizeof(buf), "ctrl=%p in_game=%d alive=%d hp=%d team=%d flags=0x%x tick=%d",
+            std::snprintf(buf, sizeof(buf), "ctrl=%p in_game=%d alive=%d hp=%d team=%d flags=0x%x tick=%d faults=%ld",
                           rt.local_controller(), fr.in_game ? 1 : 0, fr.alive ? 1 : 0,
-                          fr.local_health, fr.local_team, fr.flags, fr.tick);
+                          fr.local_health, fr.local_team, fr.flags, fr.tick, hooks::FeatureTickFaults());
             fg->AddText(ImVec2(12.f, 62.f), IM_COL32(255, 210, 50, 255), buf);
         }
     }

@@ -11,6 +11,7 @@ namespace nl::hooks {
 // Called from the CreateMove detour, or from the render thread when the
 // game hook could not be installed.
 void RunFeatureTick();
+long FeatureTickFaults(); // SEH fault counter, for the status overlay
 
 class CreateMoveHook {
 public:

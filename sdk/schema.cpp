@@ -34,6 +34,32 @@ void* CallFindClass(void* fn, void* self, const char* name, void** out, bool& fa
         return nullptr;
     }
 }
+
+// Field-array walk, SEH-isolated and validated. With a wrong layout guess
+// the fields pointer/count are garbage; reading them raw (std::string
+// compare on unmapped memory) faulted deterministically inside the tick.
+bool WalkFields(const SchemaClassInfo* info, const char* field_name, uint32_t& out, bool& faulted) {
+    __try {
+        const uint16_t count = info->field_count;
+        if (count == 0 || count > 512) return false;
+        auto* fields = info->fields;
+        if (!fields || !nl::mem::IsReadable(fields, sizeof(SchemaClassField) * count)) return false;
+        for (uint16_t i = 0; i < count; ++i) {
+            const auto& f = fields[i];
+            const size_t len = f.name.size(); // raw MSVC string: sanity first
+            if (len > 256) continue;
+            if (len > 15 && !nl::mem::IsReadable(f.name.data(), len)) continue;
+            if (f.name == field_name) {
+                out = f.offset;
+                return true;
+            }
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        faulted = true;
+        return false;
+    }
+}
 } // namespace
 
 Schema& Schema::Instance() {
@@ -153,11 +179,15 @@ uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t
         }
         if (found && class_info && nl::mem::IsReadable(class_info, 0x38)) {
             const auto* info = static_cast<const SchemaClassInfo*>(class_info);
-            for (uint16_t i = 0; i < info->field_count && info->fields; ++i) {
-                if (info->fields[i].name == field_name) {
-                    offset = info->fields[i].offset;
-                    break;
-                }
+            uint32_t walked = 0;
+            bool walk_faulted = false;
+            if (WalkFields(info, field_name, walked, walk_faulted)) {
+                offset = walked;
+            } else if (walk_faulted) {
+                faulted_ = true;
+                type_scope_ = nullptr;
+                cache_[hash] = fallback;
+                return fallback;
             }
         }
     }
