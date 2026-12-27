@@ -363,9 +363,9 @@ void Hud::Render() {
         if (!rows.empty()) {
             ImDrawList* dl = ImGui::GetForegroundDrawList();
             const ImVec2 disp = ImGui::GetIO().DisplaySize;
-            const float w = 152.f;
-            const float h = 23.f;
-            const float gap = 4.f;
+            const float w = 184.f;
+            const float h = 28.f;
+            const float gap = 6.f;
             float x = disp.x - w - 12.f;
             float y = 12.f;
             if (hl.x > 0.f) x = hl.x;
@@ -380,8 +380,8 @@ void Hud::Render() {
                 dl->AddRectFilled(mn, mx, row.on ? bg_on : bg_off, 6.f);
                 dl->AddRect(mn, mx, IM_COL32(255, 255, 255, row.on ? 28 : 14), 6.f);
                 // Icon chip: small colored square with a single letter.
-                const ImVec2 chip_mn(x + 4.f, y + 3.f);
-                const ImVec2 chip_mx(chip_mn.x + 17.f, y + h - 3.f);
+                const ImVec2 chip_mn(x + 5.f, y + 4.f);
+                const ImVec2 chip_mx(chip_mn.x + 20.f, y + h - 4.f);
                 const bool hot = row.tag == "DT";
                 const ImU32 chip_col = !row.on ? IM_COL32(52, 54, 60, 255)
                                        : hot ? IM_COL32(232, 92, 40, 255)

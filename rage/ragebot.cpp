@@ -187,6 +187,7 @@ void Ragebot::ApplyShot(sdk::CUserCmd* cmd, const RageTarget& target) {
     QAngle angle;
     if (!ComputeAim(target, angle)) return;
     cmd->view_angles = angle;
+    cmd->buttons |= 1; // IN_ATTACK: actually fire (was angles-only, never shot)
     last_target_ = target.index;
     last_shot_tick_ = Globals::Frame().tick;
     ++shot_count_;

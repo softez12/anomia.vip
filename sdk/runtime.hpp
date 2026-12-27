@@ -34,6 +34,10 @@ public:
 private:
     void* global_addr(const char* name) const;
     bool ResolvePattern(const char* name, void** out_global_addr);
+    // Try every signature that referenced the same global in the dump
+    // build; first candidate passing validate() wins.
+    bool ResolvePatternGroup(const char* anchor_name, void** out_global_addr,
+                             bool (*validate)(void* global_addr));
     bool ResolveViaRva();
     void ResolveSchema();
     void RefreshLocal();

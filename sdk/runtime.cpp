@@ -90,6 +90,56 @@ bool Runtime::ResolvePattern(const char* name, void** out_global_addr) {
     return *out_global_addr != nullptr;
 }
 
+namespace {
+bool ValidateEntityGlobal(void* global_addr) {
+    void* es = nl::mem::ReadSafe<void*>(global_addr);
+    return LooksLikeEntitySystem(es);
+}
+bool ValidateReadablePtrGlobal(void* global_addr) {
+    void* ptr = nl::mem::ReadSafe<void*>(global_addr);
+    return ptr != nullptr && nl::mem::IsReadable(ptr, 0x40);
+}
+bool ValidateMatrixGlobal(void* global_addr) {
+    return nl::mem::IsReadable(global_addr, 64);
+}
+} // namespace
+
+bool Runtime::ResolvePatternGroup(const char* anchor_name, void** out_global_addr,
+                                  bool (*validate)(void*)) {
+    *out_global_addr = nullptr;
+    uint32_t group_rva = 0;
+    bool have_anchor = false;
+    for (unsigned i = 0; i < data::kPatternCount; ++i) {
+        if (std::strcmp(data::kPatterns[i].name, anchor_name) == 0) {
+            group_rva = data::kPatterns[i].global_rva;
+            have_anchor = true;
+            break;
+        }
+    }
+    if (!have_anchor) return false;
+    const nl::ModuleInfo module = nl::FindModule("client.dll");
+    if (!module.valid()) return false;
+    for (unsigned i = 0; i < data::kPatternCount; ++i) {
+        const auto& entry = data::kPatterns[i];
+        if (entry.global_rva != group_rva || std::strcmp(entry.module, "client.dll") != 0) continue;
+        void* match = nl::PatternScanner::Find(module.base, module.size, entry.pattern);
+        if (!match) continue;
+        const auto* bytes = static_cast<const uint8_t*>(match);
+        void* global = nullptr;
+        if (entry.rip_offset != 0) {
+            const int32_t disp = nl::mem::ReadSafe<int32_t>(bytes + entry.rip_offset, 0);
+            global = const_cast<uint8_t*>(bytes + entry.rip_offset + 4 + disp);
+        } else {
+            global = match;
+        }
+        if (global && validate && validate(global)) {
+            *out_global_addr = global;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Runtime::ResolveViaRva() {
     const nl::ModuleInfo module = nl::FindModule("client.dll");
     if (!module.valid()) return false;
@@ -139,12 +189,14 @@ bool Runtime::Resolve() {
         global_vars_ = nullptr;
         pawn_global_ = nullptr;
         view_angles_global_ = nullptr;
-        // Fallback: signature scan (legacy patterns may still match).
-        ok = ResolvePattern("entity_list", &entity_global_);
-        ResolvePattern("local_player_controller", &controller_global_);
-        ResolvePattern("view_matrix", &view_matrix_global_);
-        ResolvePattern("csgo_input", &input_global_);
-        ResolvePattern("global_vars", &global_vars_global_);
+        // Fallback: signature scan. Every signature that referenced the
+        // same global in the dump build gets a chance (validated).
+        ok = ResolvePatternGroup("entity_list", &entity_global_, &ValidateEntityGlobal);
+        if (!ok) ok = ResolvePattern("entity_list", &entity_global_);
+        ResolvePatternGroup("local_player_controller", &controller_global_, &ValidateReadablePtrGlobal);
+        ResolvePatternGroup("view_matrix", &view_matrix_global_, &ValidateMatrixGlobal);
+        ResolvePatternGroup("csgo_input", &input_global_, &ValidateReadablePtrGlobal);
+        ResolvePatternGroup("global_vars", &global_vars_global_, &ValidateReadablePtrGlobal);
         if (entity_global_) entity_system_ = nl::mem::ReadSafe<void*>(entity_global_);
         if (controller_global_) {
             local_controller_ = nl::mem::ReadSafe<void*>(controller_global_);
@@ -244,6 +296,39 @@ void Runtime::RefreshLocal() {
         pawn = nl::mem::ReadSafe<void*>(pawn_global_, nullptr);
         if (pawn && !nl::mem::IsReadable(pawn, 0x100)) pawn = nullptr;
     }
+    if (!pawn && local_controller_) {
+        // Last resort when offsets are stale: scan the controller for a
+        // plausible pawn handle (index 1..64 -> readable entity with sane
+        // health/team/origin). Self-validating, runs until first hit.
+        static int s_pawn_handle_off = -1;
+        auto try_handle = [&](uint32_t off) -> void* {
+            const uint32_t handle = nl::mem::ReadSafe<uint32_t>(
+                static_cast<const uint8_t*>(local_controller_) + off, 0);
+            if (!handle || handle == 0xFFFFFFFFu) return nullptr;
+            const int idx = static_cast<int>(handle & 0x7FFF);
+            if (idx < 1 || idx > 64) return nullptr;
+            void* ent = GetEntityByIndex(idx);
+            if (!ent || !nl::mem::IsReadable(ent, 0x100)) return nullptr;
+            Entity candidate(ent);
+            const int hp = candidate.health();
+            const int team = candidate.team();
+            const Vec3 org = candidate.origin();
+            const bool sane_org = std::isfinite(org.x) && std::isfinite(org.y) && std::isfinite(org.z) &&
+                                  std::fabs(org.x) < 50000.f && std::fabs(org.y) < 50000.f &&
+                                  std::fabs(org.z) < 50000.f && org.length() > 0.01f;
+            if (hp >= 1 && hp <= 100 && (team == 2 || team == 3) && sane_org) return ent;
+            return nullptr;
+        };
+        if (s_pawn_handle_off >= 0) pawn = try_handle(static_cast<uint32_t>(s_pawn_handle_off));
+        if (!pawn) {
+            for (uint32_t off = 0x400; off <= 0x1400 && !pawn; off += 4) {
+                if (void* hit = try_handle(off)) {
+                    s_pawn_handle_off = static_cast<int>(off);
+                    pawn = hit;
+                }
+            }
+        }
+    }
     local_pawn_ = pawn;
 }
 
@@ -300,9 +385,56 @@ bool Runtime::UpdateFrame() {
     // Active weapon def index (auto-pistol / grenade gates).
     frame.weapon_id = 0;
     frame.weapon_def_index = 0;
+    frame.weapon_damage = 0.f;
+    frame.weapon_range = 8192.f;
+    frame.weapon_range_modifier = 0.98f;
+    frame.weapon_penetration = 1.f;
+    frame.spread = 0.008f;
+    frame.inaccuracy = 0.01f;
     if (local_pawn_ && local.active_weapon()) {
         frame.weapon_def_index = local.weapon_def_index();
         frame.weapon_id = frame.weapon_def_index != 0 ? frame.weapon_def_index : 1;
+        // Built-in weapon stats (CS2): damage/range/range-modifier/armor-pen.
+        // Rage damage gates read frame.weapon_damage - it MUST be filled
+        // or nothing ever passes the minimum-damage check.
+        struct WP {
+            int def;
+            float dmg, range, mod, pen;
+        };
+        static constexpr WP kWeapons[] = {
+            {1, 53, 4096, 0.81f, 0.5f},   {2, 26, 4096, 0.95f, 1.5f},  {3, 35, 8192, 0.98f, 1.f},
+            {4, 25, 4096, 0.90f, 1.f},    {7, 36, 8192, 0.98f, 1.f},   {8, 33, 8192, 0.98f, 1.f},
+            {9, 115, 8192, 0.99f, 1.f},   {10, 25, 8192, 0.98f, 1.f},  {11, 80, 8192, 0.99f, 1.f},
+            {13, 33, 8192, 0.98f, 1.f},   {14, 32, 8192, 0.98f, 1.f},  {16, 33, 8192, 0.98f, 1.f},
+            {17, 27, 4096, 0.95f, 0.85f}, {19, 26, 4096, 0.95f, 0.85f}, {23, 26, 4096, 0.95f, 0.85f},
+            {24, 35, 4096, 0.95f, 0.85f}, {26, 27, 4096, 0.95f, 0.85f}, {28, 26, 4096, 0.95f, 0.85f},
+            {29, 38, 4096, 0.90f, 1.f},   {30, 33, 8192, 0.98f, 1.f},  {31, 88, 8192, 0.94f, 1.f},
+            {32, 80, 8192, 0.99f, 1.f},   {36, 33, 4096, 0.90f, 1.f},  {38, 35, 4096, 0.90f, 1.f},
+            {39, 35, 4096, 0.90f, 1.f},   {40, 33, 8192, 0.98f, 1.f},  {42, 55, 160, 0.99f, 1.f},
+            {43, 0, 0, 0.98f, 0.f},       {44, 0, 0, 0.98f, 0.f},     {45, 0, 0, 0.98f, 0.f},
+            {46, 0, 0, 0.98f, 0.f},       {47, 0, 0, 0.98f, 0.f},     {48, 0, 0, 0.98f, 0.f},
+            {49, 0, 0, 0.98f, 0.f},       {57, 29, 4096, 0.95f, 0.85f}, {59, 55, 160, 0.99f, 1.f},
+            {61, 35, 4096, 0.90f, 1.f},   {63, 31, 4096, 0.90f, 1.f},  {64, 86, 4096, 0.90f, 1.f},
+            {500, 55, 160, 0.99f, 1.f},
+        };
+        float dmg = 30.f, range = 8192.f, mod = 0.98f, pen = 1.f; // unknown weapon: permissive
+        for (const WP& w : kWeapons) {
+            if (w.def == frame.weapon_def_index) {
+                dmg = w.dmg;
+                range = w.range;
+                mod = w.mod;
+                pen = w.pen;
+                break;
+            }
+        }
+        if (frame.weapon_def_index >= 500 && frame.weapon_def_index <= 526) {
+            dmg = 55.f;
+            range = 160.f;
+        }
+        frame.weapon_damage = dmg;
+        frame.weapon_range = range;
+        frame.weapon_range_modifier = mod;
+        frame.weapon_penetration = pen;
     }
     return frame.in_game;
 }

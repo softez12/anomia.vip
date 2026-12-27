@@ -37,6 +37,14 @@ void Config::SeedMenuDefaults() {
     SetColor(cfg::keys::kMiscHitLogColor, Color{126, 211, 33, 255});   // Log damage dealt
     SetColor(cfg::keys::kMiscHurtLogColor, Color{255, 210, 50, 255});  // Log damage taken
     SetBool(cfg::keys::kHotkeyListEnabled, true);                      // Hotkey list overlay
+    SetBool(cfg::keys::kBoxEnabled, true);                             // Box ESP on by default
+    SetBool(cfg::keys::kRagebotEnabled, true);                         // Ragebot on by default
+    SetBool(cfg::keys::kRagebotAutomaticFire, true);                   // Automatic fire
+    SetFloat(cfg::keys::kRagebotMinDamage, 15.f);                      // Min damage
+    SetFloat(cfg::keys::kRagebotHitchance, 50.f);                      // Hitchance
+    SetFloat(cfg::keys::kRagebotMaxFov, 180.f);                        // Max FOV
+    SetFloat(cfg::keys::kRagebotMinDamageOverrideValue, 15.f);         // Override damage
+    SetFloat(cfg::keys::kRagebotHitchanceOverrideValue, 50.f);         // Override hitchance
 }
 
 void Config::LoadDefaults() {
