@@ -17,6 +17,7 @@
 #include "sdk/runtime.hpp"
 #include "sdk/view.hpp"
 #include "visuals/visuals.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace nl::hooks {
