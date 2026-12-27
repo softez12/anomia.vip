@@ -30,7 +30,10 @@ void Misc::RunQuickSwitch(sdk::CUserCmd* cmd) { QuickSwitch::Instance().Run(cmd)
 void Misc::RunFakePing(sdk::CUserCmd* cmd) { FakePing::Instance().Run(cmd); }
 void Misc::RunTransparency() { Transparency::Instance().Run(); }
 void Misc::RunVoteReveal() { VoteReveal::Instance().Run(); }
-void Misc::RunAntiAfk(sdk::CUserCmd* cmd) { (void)cmd; }
+void Misc::RunAntiAfk(sdk::CUserCmd* cmd) {
+    (void)cmd;
+    (void)Config::Instance().GetBool(cfg::keys::kMiscAntiAfk, false);
+}
 void Misc::RunAutoAccept() {}
 void Misc::RunCancelMatch() {}
 void Misc::RunForceCrosshair() {}

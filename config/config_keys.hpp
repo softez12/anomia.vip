@@ -684,4 +684,20 @@ inline constexpr const char* kWorldsMap = "worlds.map";
 inline constexpr const char* kWorldsMenu = "worlds.menu";
 inline constexpr const char* kWorldsMenuEnabled = "worlds.menu.enabled";
 
+// --- Keys for the current menu layout (Miscellaneous / Movement / Matchmaking page) ---
+inline constexpr const char* kMiscUnlockLoadout = "misc.unlock_loadout";
+inline constexpr const char* kMiscDisablePanoramaExtensions = "misc.disable_panorama_extensions";
+inline constexpr const char* kMiscPanoramaExtensions = "misc.panorama_extensions";
+inline constexpr const char* kMiscOverrideMatchmakingRegion = "misc.override_matchmaking_region";
+inline constexpr const char* kMiscHitLogColor = "misc.hit_log_color";
+inline constexpr const char* kMiscHurtLogColor = "misc.hurt_log_color";
+inline constexpr const char* kFeaturesZeusBot = "features.zeus_bot";
+inline constexpr const char* kFeaturesQuickPlant = "features.quick_plant";
+inline constexpr const char* kFeaturesLastSecondObjective = "features.last_second_objective";
+inline constexpr const char* kFeaturesSwitchKnifeSide = "features.switch_knife_side";
+inline constexpr const char* kFeaturesFilterChatText = "features.filter_chat_text";
+inline constexpr const char* kHitsoundsHeadshotEnabled = "hitsounds.headshot.enabled";
+inline constexpr const char* kNlMovementCrouchInAir = "nl_movement.crouch_in_air";
+inline constexpr const char* kNlMovementFastWalk = "nl_movement.fast_walk";
+
 } // namespace cfg::keys

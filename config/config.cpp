@@ -1,4 +1,5 @@
 #include "config/config.hpp"
+#include "config/config_keys.hpp"
 #include "core/log.hpp"
 #include <windows.h>
 #include <cstdio>
@@ -24,11 +25,27 @@ Config& Config::Instance() {
 void Config::RegisterDefaults() {
     directory_ = DefaultDirectory();
     std::filesystem::create_directories(directory_);
+    SeedMenuDefaults();
+}
+
+void Config::SeedMenuDefaults() {
+    // Defaults shown on the Miscellaneous page of the current menu build.
+    SetBool(cfg::keys::kMiscAntiAfk, true);                       // Prevent AFK kick
+    SetBool(cfg::keys::kMiscUnlockLoadout, true);                 // Unlock loadout
+    SetBool(cfg::keys::kMiscDisablePanoramaExtensions, true);     // Disable panorama UI extensions
+    SetBool(cfg::keys::kMiscPanoramaExtensions, true);            // Panorama UI extensions
+    SetColor(cfg::keys::kMiscHitLogColor, Color{126, 211, 33, 255});   // Log damage dealt
+    SetColor(cfg::keys::kMiscHurtLogColor, Color{255, 210, 50, 255});  // Log damage taken
 }
 
 void Config::LoadDefaults() {
     RegisterDefaults();
     // Defaults are populated by feature modules through Set* on first use.
+}
+
+void Config::ResetDefaults() {
+    values_.clear();
+    SeedMenuDefaults();
 }
 
 bool Config::Load(const std::string& path) {
@@ -44,7 +61,36 @@ bool Config::Load(const std::string& path) {
         const std::string value = line.substr(eq + 1);
         if (value == "true" || value == "false") {
             SetBool(key, value == "true");
+        } else if (value.rfind("color:", 0) == 0) {
+            int r = 255, g = 255, b = 255, a = 255;
+            if (std::sscanf(value.c_str(), "color:%d,%d,%d,%d", &r, &g, &b, &a) >= 3) {
+                SetColor(key, Color{static_cast<uint8_t>(r), static_cast<uint8_t>(g),
+                                    static_cast<uint8_t>(b), static_cast<uint8_t>(a)});
+            }
+        } else if (value.rfind("bind:", 0) == 0) {
+            int k = 0, mode = 0;
+            if (std::sscanf(value.c_str(), "bind:%d,%d", &k, &mode) >= 1) {
+                Keybind bind;
+                bind.key = k;
+                bind.mode = mode;
+                SetKeybind(key, bind);
+            }
         } else {
+            // Plain numbers load as numbers so GetInt/GetFloat keep working.
+            try {
+                std::size_t used = 0;
+                const long long iv = std::stoll(value, &used);
+                if (used == value.size()) {
+                    SetInt(key, static_cast<int>(iv));
+                    continue;
+                }
+                const float fv = std::stof(value, &used);
+                if (used == value.size()) {
+                    SetFloat(key, fv);
+                    continue;
+                }
+            } catch (...) {
+            }
             SetString(key, value);
         }
     }
@@ -60,7 +106,13 @@ bool Config::Save(const std::string& path) const {
             case ConfigValue::Type::Int: out << key << "=" << value.i << "\n"; break;
             case ConfigValue::Type::Float: out << key << "=" << value.f << "\n"; break;
             case ConfigValue::Type::String: out << key << "=" << value.s << "\n"; break;
-            default: break;
+            case ConfigValue::Type::Color:
+                out << key << "=color:" << int(value.color.r) << "," << int(value.color.g) << ","
+                    << int(value.color.b) << "," << int(value.color.a) << "\n";
+                break;
+            case ConfigValue::Type::Keybind:
+                out << key << "=bind:" << value.keybind.key << "," << value.keybind.mode << "\n";
+                break;
         }
     }
     return true;

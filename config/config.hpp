@@ -29,6 +29,7 @@ public:
     static Config& Instance();
 
     void LoadDefaults();
+    void ResetDefaults();
     bool Load(const std::string& path);
     bool Save(const std::string& path) const;
     bool LoadProfile(const std::string& name);
@@ -55,6 +56,7 @@ public:
     const std::unordered_map<std::string, ConfigValue>& values() const { return values_; }
 
 private:
+    void SeedMenuDefaults();
     std::unordered_map<std::string, ConfigValue> values_;
     std::string directory_;
 };
