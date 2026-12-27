@@ -1,5 +1,6 @@
 #include "sdk/schema.hpp"
 #include "core/log.hpp"
+#include "core/memory.hpp"
 #include "sdk/interfaces.hpp"
 #include "sdk/netvars_data.hpp"
 #include <cstdio>
@@ -31,11 +32,21 @@ bool Schema::Resolve() {
     // TypeScope vtable slot 2 (+0x10) = FindDeclaredClass(name, &out).
     // CSchemaClassInfo: +0x24 field_count, +0x30 CSchemaClassField* (0x20 bytes each,
     // name std::string at +0x00, offset at +0x20). See SDK_REPORT.md §4.1.
+    if (!nl::mem::IsReadable(system_, sizeof(void*))) {
+        Log::Error("error", "schema | SchemaSystem_001 vtable unreadable");
+        return false;
+    }
     using FindScopeFn = void* (*)(void*, const char*, int);
     auto** system_vtable = *reinterpret_cast<void***>(system_);
+    if (!system_vtable || !nl::mem::IsReadable(system_vtable, 14 * sizeof(void*)) ||
+        !nl::mem::IsExecutable(system_vtable[13])) {
+        Log::Error("error", "schema | FindTypeScopeForModule slot invalid (vtable layout mismatch)");
+        return false;
+    }
     auto find_scope = reinterpret_cast<FindScopeFn>(system_vtable[13]);
-    if (find_scope) {
-        type_scope_ = find_scope(system_, "client.dll", 0);
+    type_scope_ = find_scope(system_, "client.dll", 0);
+    if (type_scope_ && !nl::mem::IsReadable(type_scope_, sizeof(void*))) {
+        type_scope_ = nullptr;
     }
     if (!type_scope_) {
         Log::Error("error", "schema | FindTypeScopeForModule(client.dll) failed");
@@ -66,10 +77,17 @@ uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t
     uint32_t offset = fallback;
     if (type_scope_) {
         using FindClassFn = void* (*)(void*, const char*, void**);
-        auto** scope_vtable = *reinterpret_cast<void***>(type_scope_);
-        auto find_class = reinterpret_cast<FindClassFn>(scope_vtable[2]);
+        auto** scope_vtable = nl::mem::IsReadable(type_scope_, sizeof(void*))
+                                  ? *reinterpret_cast<void***>(type_scope_)
+                                  : nullptr;
+        auto find_class = (scope_vtable && nl::mem::IsReadable(scope_vtable, 3 * sizeof(void*)) &&
+                           nl::mem::IsExecutable(scope_vtable[2]))
+                              ? reinterpret_cast<FindClassFn>(scope_vtable[2])
+                              : nullptr;
+        if (!find_class) type_scope_ = nullptr; // layout mismatch: stop trying
         void* class_info = nullptr;
-        if (find_class && find_class(type_scope_, class_name, &class_info) && class_info) {
+        if (find_class && find_class(type_scope_, class_name, &class_info) && class_info &&
+            nl::mem::IsReadable(class_info, 0x38)) {
             const auto* info = static_cast<const SchemaClassInfo*>(class_info);
             for (uint16_t i = 0; i < info->field_count && info->fields; ++i) {
                 if (info->fields[i].name == field_name) {

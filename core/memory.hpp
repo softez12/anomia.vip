@@ -38,6 +38,16 @@ inline bool IsReadable(const void* address, size_t size) {
     return offset + size <= mbi.RegionSize;
 }
 
+inline bool IsExecutable(const void* address) {
+    if (!address) return false;
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(address, &mbi, sizeof(mbi))) return false;
+    if (mbi.State != MEM_COMMIT) return false;
+    const DWORD protect = mbi.Protect & 0xff;
+    return protect == PAGE_EXECUTE || protect == PAGE_EXECUTE_READ ||
+           protect == PAGE_EXECUTE_READWRITE || protect == PAGE_EXECUTE_WRITECOPY;
+}
+
 template <typename T>
 inline bool TryRead(const void* address, T& out) {
     if (!IsReadable(address, sizeof(T))) return false;

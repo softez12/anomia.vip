@@ -118,7 +118,7 @@ void __fastcall HookedCreateMove(void* input, int slot, bool active) {
 
 } // namespace
 
-void RunFeatureTick() {
+void RunFeatureTickBody() {
     auto& runtime = sdk::Runtime::Instance();
     if (!runtime.UpdateFrame()) return;
 
@@ -159,6 +159,25 @@ void RunFeatureTick() {
         if (std::fabs(dyaw) > 0.01f || std::fabs(dpitch) > 0.01f) {
             sdk::View::Instance().SetViewAngles(mirror.view_angles);
         }
+    }
+}
+
+// Crash-proof entry point: feature code reads live game memory, so an
+// unexpected bad pointer must never take CS2 down with it. One fault
+// disables the tick for the rest of the session (and logs it).
+void RunFeatureTick() {
+    static volatile long s_last_ms = 0;
+    static volatile bool s_disabled = false;
+    if (s_disabled) return;
+    const long now = static_cast<long>(GetTickCount());
+    if (now - s_last_ms < 8) return; // ~125 Hz is plenty for input features
+    s_last_ms = now;
+    __try {
+        RunFeatureTickBody();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        s_disabled = true;
+        Log::Error("error", "feature tick faulted (0x%08lx) - features disabled for this session",
+                   GetExceptionCode());
     }
 }
 

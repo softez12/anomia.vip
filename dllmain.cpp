@@ -25,7 +25,19 @@ static DWORD WINAPI InitThread(LPVOID) {
     // Restore the last saved profile if one exists.
     nl::Config::Instance().LoadProfile("default");
 
+    // Keybind gate: every bound feature only counts as enabled (for all
+    // feature code reading Config::GetBool) while its bind is active.
+    nl::menu::Binds::Instance().SyncFromConfig();
+    nl::Config::Instance().SetBindGate([](const std::string& key) {
+        return nl::menu::Binds::Instance().GateActive(key);
+    });
+
     nl::menu::Menu::Instance().Init();
+
+    // NOTE: no CCSGOInput vtable hook is installed — its CreateMove index
+    // is build-specific and a wrong guess crashes the game. Features are
+    // driven from the render thread instead (see ImGuiLayer::Render),
+    // wrapped in SEH so a bad read can never take the game down.
 
     // Installs the DX11 Present hook. The ImGui layer (context, fonts,
     // WndProc hook) initializes itself on the first real Present call,
