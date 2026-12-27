@@ -59,12 +59,18 @@ inline constexpr uint32_t kHighestEntityIndex = 0x2120; // inside CGameEntitySys
 // look plausible, otherwise the source (stale RVA / wrong pattern match)
 // is rejected instead of poisoning every later read.
 bool LooksLikeEntitySystem(void* es) {
-    if (!es || !nl::mem::IsReadable(es, 0x2200)) return false;
-    const int highest = nl::mem::ReadSafe<int>(static_cast<const uint8_t*>(es) + 0x2120, 0);
-    if (highest < 0 || highest > 16384) return false;
+    // Deliberately loose: the highest-index field offset moves between
+    // builds, so it must NOT gate acceptance (a too-strict check here
+    // silently discarded a correct resolution). Downstream reads are
+    // all range-checked and the pawn scan self-validates with
+    // health/team/origin, which is the real correctness test.
+    if (!es || !nl::mem::IsReadable(es, 0x100)) return false;
     const uintptr_t chunk0 = nl::mem::ReadSafe<uintptr_t>(static_cast<const uint8_t*>(es) + 16, 0);
-    if (chunk0 != 0 && !nl::mem::IsReadable(reinterpret_cast<const void*>(chunk0), 120)) return false;
-    return true;
+    const uintptr_t chunk1 = nl::mem::ReadSafe<uintptr_t>(static_cast<const uint8_t*>(es) + 24, 0);
+    auto chunk_ok = [](uintptr_t c) {
+        return c == 0 || nl::mem::IsReadable(reinterpret_cast<const void*>(c), 120);
+    };
+    return chunk_ok(chunk0) && chunk_ok(chunk1);
 }
 } // namespace
 
