@@ -3,6 +3,7 @@
 #include "config/config_keys.hpp"
 #include "core/globals.hpp"
 #include "render/draw.hpp"
+#include "menu/binds.hpp"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -303,6 +304,95 @@ void Hud::Render() {
         Color col = ind.color_normal;
         if (col.a == 0 && col.r == 0 && col.g == 0 && col.b == 0) col = Color{255, 255, 255, 255};
         draw.TextShadow({center.x - ts.x * 0.5f, center.y + 24.f}, col, buf);
+    }
+
+    // Hotkey list (top-right): every assigned bind, NL-style rows.
+    const HotkeyListSettings hl = HotkeyList();
+    if (hl.enabled) {
+        auto& cfg = Config::Instance();
+        struct Row {
+            std::string tag;
+            std::string name;
+            std::string value;
+            bool on = false;
+        };
+        std::vector<Row> rows;
+        for (const auto& bind : menu::Binds::Instance().binds()) {
+            if (bind.keycode <= 0 && bind.mode != 2) continue;
+            Row row;
+            const std::string& k = bind.key;
+            auto humanize = [](const std::string& key) {
+                std::string out = key.substr(key.find_last_of('.') + 1);
+                for (char& c : out) {
+                    if (c == '_') c = ' ';
+                    else if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+                }
+                return out;
+            };
+            if (k == cfg::keys::kRagebotDoubleTap) {
+                row.tag = "DT"; row.name = "Double tap";
+            } else if (k == cfg::keys::kRagebotHitchanceOverride) {
+                row.tag = "HC"; row.name = "Hitchance";
+                char b[16]; std::snprintf(b, sizeof(b), "%.0f", cfg.GetFloat(cfg::keys::kRagebotHitchanceOverrideValue, 0.f));
+                row.value = b;
+            } else if (k == cfg::keys::kRagebotMinDamageOverride) {
+                row.tag = "MD"; row.name = "Min damage";
+                char b[16]; std::snprintf(b, sizeof(b), "%.0f", cfg.GetFloat(cfg::keys::kRagebotMinDamageOverrideValue, 0.f));
+                row.value = b;
+            } else if (k == cfg::keys::kRagebotDuckPeekAssist) {
+                row.tag = "DUCK"; row.name = "Duck peek";
+            } else if (k == cfg::keys::kMovementJumpbug) {
+                row.tag = "JB"; row.name = "Jump bug";
+            } else if (k == cfg::keys::kAntiaimHideShots) {
+                row.tag = "HS"; row.name = "Hide shots";
+            } else if (k == cfg::keys::kRagebotEnabled) {
+                row.tag = "RAGE"; row.name = "Ragebot";
+            } else if (k == cfg::keys::kMovementBunnyhop) {
+                row.tag = "BH"; row.name = "Bunny hop";
+            } else {
+                row.tag = "*";
+                row.name = humanize(k);
+            }
+            row.on = bind.active && cfg.GetBoolRaw(k, false);
+            if (row.value.empty()) row.value = row.on ? ">" : "o";
+            rows.push_back(row);
+        }
+
+        if (!rows.empty()) {
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            const ImVec2 disp = ImGui::GetIO().DisplaySize;
+            const float w = 172.f;
+            const float h = 24.f;
+            const float gap = 5.f;
+            float x = disp.x - w - 12.f;
+            float y = 12.f;
+            if (hl.x > 0.f) x = hl.x;
+            if (hl.y > 0.f) y = hl.y;
+            const ImU32 bg_on = IM_COL32(24, 26, 30, 225);
+            const ImU32 bg_off = IM_COL32(18, 18, 20, 200);
+            const ImU32 accent = IM_COL32(126, 211, 33, 255);
+            const ImU32 dim = IM_COL32(140, 140, 148, 255);
+            for (const Row& row : rows) {
+                const ImVec2 mn(x, y);
+                const ImVec2 mx(x + w, y + h);
+                dl->AddRectFilled(mn, mx, row.on ? bg_on : bg_off, 6.f);
+                dl->AddRect(mn, mx, IM_COL32(255, 255, 255, row.on ? 28 : 14), 6.f);
+                // Icon chip with the short tag.
+                const ImVec2 chip_mn(x + 5.f, y + 4.f);
+                const ImVec2 chip_mx(x + 5.f + (row.tag.size() > 2 ? 30.f : 20.f), y + h - 4.f);
+                dl->AddRectFilled(chip_mn, chip_mx, row.on ? accent : IM_COL32(52, 54, 60, 255), 4.f);
+                const ImVec2 tsz = ImGui::CalcTextSize(row.tag.c_str());
+                dl->AddText(ImVec2((chip_mn.x + chip_mx.x) * 0.5f - tsz.x * 0.5f,
+                                   (chip_mn.y + chip_mx.y) * 0.5f - tsz.y * 0.5f),
+                            row.on ? IM_COL32(10, 14, 6, 255) : dim, row.tag.c_str());
+                dl->AddText(ImVec2(chip_mx.x + 8.f, y + (h - ImGui::CalcTextSize(row.name.c_str()).y) * 0.5f),
+                            row.on ? IM_COL32(240, 240, 244, 255) : dim, row.name.c_str());
+                const ImVec2 vsz = ImGui::CalcTextSize(row.value.c_str());
+                dl->AddText(ImVec2(mx.x - vsz.x - 10.f, y + (h - vsz.y) * 0.5f),
+                            row.on ? accent : dim, row.value.c_str());
+                y += h + gap;
+            }
+        }
     }
 }
 

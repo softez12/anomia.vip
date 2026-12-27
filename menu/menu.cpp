@@ -767,15 +767,15 @@ void Menu::DrawAimTab(ImDrawList* draw_list, const ImVec2& win_pos) {
     SliderRowI(left, "Kill delay", cfg::keys::kRagebotLimitersKillDelay, 0, 500);
 
     RowState right = MakeColumn(draw_list, win_pos, tab_, scroll_[tab_], kPadX + kColW + kColGap, 14.f);
-    SectionHeader(right, "Legitbot");
-    CheckRow(this, right, "Enabled", cfg::keys::kLegitbotEnabled);
-    SliderRowF(right, "Smooth", cfg::keys::kLegitbotG, 0.f, 30.f, "%.1f");
-    CheckRow(this, right, "RCS", cfg::keys::kLegitbotRcs);
-    SliderRowF(right, "RCS pitch", cfg::keys::kLegitbotRcsPitch, 0.f, 100.f, "%.0f");
-    SliderRowF(right, "RCS yaw", cfg::keys::kLegitbotRcsYaw, 0.f, 100.f, "%.0f");
-    CheckRow(this, right, "Triggerbot", cfg::keys::kLegitbotTriggerEnabled);
-    SliderRowI(right, "Trigger delay", cfg::keys::kLegitbotTriggerDelay, 0, 250);
-    CheckRow(this, right, "Standalone triggerbot", cfg::keys::kTriggerbotEnabled);
+    SectionHeader(right, "Anti-Aim");
+    CheckRow(this, right, "Enabled", cfg::keys::kAntiaimEnabled);
+    CheckRow(this, right, "Hide shots", cfg::keys::kAntiaimHideShots);
+    CheckRow(this, right, "Jitter", cfg::keys::kAntiaimJitter);
+    CheckRow(this, right, "Manual AA", cfg::keys::kAntiaimManual);
+    CheckRow(this, right, "At targets", cfg::keys::kAntiaimAtTargets);
+    CheckRow(this, right, "Spin", cfg::keys::kAntiaimSpin);
+    CheckRow(this, right, "Leg movement", cfg::keys::kAntiaimLegMovement);
+    CheckRow(this, right, "Fast weapon switch", cfg::keys::kAntiaimFastWeaponSwitch);
 }
 
 void Menu::DrawVisualsTab(ImDrawList* draw_list, const ImVec2& win_pos) {

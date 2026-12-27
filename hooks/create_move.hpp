@@ -6,6 +6,12 @@
 
 namespace nl::hooks {
 
+// Runs one feature tick: refresh frame data, update binds, dispatch the
+// feature chain on the mirror cmd and apply buttons/view back via SendInput.
+// Called from the CreateMove detour, or from the render thread when the
+// game hook could not be installed.
+void RunFeatureTick();
+
 class CreateMoveHook {
 public:
     static constexpr size_t kCreateMoveIndex = 5; // CCSGOInput vfunc index

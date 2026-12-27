@@ -6,6 +6,7 @@
 
 #include "render/imgui_layer.hpp"
 #include "core/log.hpp"
+#include "hooks/create_move.hpp"
 #include "visuals/visuals.hpp"
 #include "menu/binds.hpp"
 #include "menu/menu.hpp"
@@ -137,6 +138,17 @@ void ImGuiLayer::Render() {
     }
     g_insert_was_down = insert_down;
     ImGui::GetIO().MouseDrawCursor = menu::Menu::Instance().visible();
+
+    // Keep keybind states fresh even when CreateMove is not ticking
+    // (main menu, loading screens). Idempotent with the per-tick update.
+    menu::Binds::Instance().Update();
+
+    // Fallback feature driver: when the CreateMove game hook could not be
+    // installed, run the same feature tick from the render thread so the
+    // cheat still works instead of silently doing nothing.
+    if (!hooks::CreateMoveHook::Instance().installed()) {
+        hooks::RunFeatureTick();
+    }
 
     menu::Menu::Instance().Render();
     features::Visuals::Instance().OnRender();

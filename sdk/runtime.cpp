@@ -47,6 +47,18 @@ inline constexpr uintptr_t kCsgoInput = 0x2574560;
 inline constexpr uintptr_t kGlobalVars = 0x222AAD0;
 inline constexpr uint32_t kHighestEntityIndex = 0x2120; // inside CGameEntitySystem
 } // namespace rva
+
+// Sanity-check a candidate CGameEntitySystem pointer: header fields must
+// look plausible, otherwise the source (stale RVA / wrong pattern match)
+// is rejected instead of poisoning every later read.
+bool LooksLikeEntitySystem(void* es) {
+    if (!es || !nl::mem::IsReadable(es, 0x2200)) return false;
+    const int highest = nl::mem::ReadSafe<int>(static_cast<const uint8_t*>(es) + 0x2120, 0);
+    if (highest < 0 || highest > 16384) return false;
+    const uintptr_t chunk0 = nl::mem::ReadSafe<uintptr_t>(static_cast<const uint8_t*>(es) + 16, 0);
+    if (chunk0 != 0 && !nl::mem::IsReadable(reinterpret_cast<const void*>(chunk0), 120)) return false;
+    return true;
+}
 } // namespace
 
 Runtime& Runtime::Instance() {
@@ -103,7 +115,11 @@ void Runtime::ResolveSchema() {
     last_schema_try_ms_ = NowMs();
     if (Schema::Instance().Resolve()) {
         schema_tried_ = true;
-        Log::Info("runtime", "[runtime] schema system resolved");
+        const uint32_t hp = Schema::Instance().Offset("C_BaseEntity", "m_iHealth", 0);
+        const uint32_t fl = Schema::Instance().Offset("C_BaseEntity", "m_fFlags", 0);
+        const bool sane = hp != 0 && fl != 0 && hp < 0x20000 && fl < 0x20000;
+        Log::Info("runtime", "[runtime] schema resolved | health=+0x%x flags=+0x%x %s",
+                  hp, fl, sane ? "OK" : "SUSPECT (fallbacks in use)");
     }
 }
 
@@ -112,25 +128,42 @@ bool Runtime::Resolve() {
     if (last_resolve_try_ms_ != 0 && NowMs() - last_resolve_try_ms_ < 1000) return resolved_;
     last_resolve_try_ms_ = NowMs();
 
-    bool ok = ResolveViaRva();
+    const char* source = "rva";
+    bool ok = ResolveViaRva() && LooksLikeEntitySystem(entity_system_);
     if (!ok) {
+        source = "pattern";
+        // Drop possibly-garbage values from the failed RVA attempt.
+        entity_system_ = nullptr;
+        local_controller_ = nullptr;
+        csgo_input_ = nullptr;
+        global_vars_ = nullptr;
+        pawn_global_ = nullptr;
+        view_angles_global_ = nullptr;
         // Fallback: signature scan (legacy patterns may still match).
         ok = ResolvePattern("entity_list", &entity_global_);
-        ok = ResolvePattern("local_player_controller", &controller_global_) && ok;
+        ResolvePattern("local_player_controller", &controller_global_);
         ResolvePattern("view_matrix", &view_matrix_global_);
         ResolvePattern("csgo_input", &input_global_);
         ResolvePattern("global_vars", &global_vars_global_);
         if (entity_global_) entity_system_ = nl::mem::ReadSafe<void*>(entity_global_);
-        if (controller_global_) local_controller_ = nl::mem::ReadSafe<void*>(controller_global_);
-        if (input_global_) csgo_input_ = nl::mem::ReadSafe<void*>(input_global_);
+        if (controller_global_) {
+            local_controller_ = nl::mem::ReadSafe<void*>(controller_global_);
+            if (local_controller_ && !nl::mem::IsReadable(local_controller_, 0x100)) local_controller_ = nullptr;
+        }
+        if (input_global_) {
+            csgo_input_ = nl::mem::ReadSafe<void*>(input_global_);
+            if (csgo_input_ && !nl::mem::IsReadable(csgo_input_, 0x100)) csgo_input_ = nullptr;
+        }
         if (global_vars_global_) global_vars_ = nl::mem::ReadSafe<void*>(global_vars_global_);
-        ok = ok && entity_system_ != nullptr;
+        ok = ok && LooksLikeEntitySystem(entity_system_);
     }
 
     resolved_ = ok;
     if (resolved_) {
-        Log::Info("runtime", "[runtime] globals resolved | entity=%p controller=%p input=%p viewmtx=%p",
-                  entity_system_, local_controller_, csgo_input_, view_matrix_global_);
+        Log::Info("runtime", "[runtime] globals resolved via %s | entity=%p controller=%p input=%p viewmtx=%p",
+                  source, entity_system_, local_controller_, csgo_input_, view_matrix_global_);
+    } else {
+        Log::Info("runtime", "[runtime] globals unresolved (rva=%p pattern-entity=%p) - retrying", entity_global_, entity_system_);
     }
     return resolved_;
 }

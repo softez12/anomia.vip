@@ -9,7 +9,6 @@
 #include "core/log.hpp"
 #include "core/memory.hpp"
 #include "antiaim/antiaim.hpp"
-#include "legit/legitbot.hpp"
 #include "menu/binds.hpp"
 #include "misc/misc.hpp"
 #include "movement/movement.hpp"
@@ -114,16 +113,21 @@ float NormalizeYaw(float yaw) {
 void __fastcall HookedCreateMove(void* input, int slot, bool active) {
     // The engine must run its own CreateMove first (creates the command).
     if (g_original) g_original(input, slot, active);
+    RunFeatureTick();
+}
 
-    if (!g_hook || !g_runtime) return;
-    if (!g_runtime->UpdateFrame()) return;
+} // namespace
+
+void RunFeatureTick() {
+    auto& runtime = sdk::Runtime::Instance();
+    if (!runtime.UpdateFrame()) return;
 
     auto& frame = Globals::Frame();
     menu::Binds::Instance().Update();
 
     // Seed the feature mirror from the live state.
     static sdk::CUserCmd mirror;
-    const QAngle seed_angles = g_runtime->view_angles();
+    const QAngle seed_angles = runtime.view_angles();
     const int seed_buttons = SeedButtons();
     mirror = sdk::CUserCmd{};
     mirror.view_angles = seed_angles;
@@ -131,12 +135,13 @@ void __fastcall HookedCreateMove(void* input, int slot, bool active) {
     mirror.tick_count = frame.tick;
     mirror.command_number = frame.tick;
 
-    g_hook->OnCreateMove(&mirror);
+    CreateMoveHook::Instance().OnCreateMove(&mirror);
 
     // Sanitize feature output before applying anything.
-    g_hook->SanitizeVec(mirror.forward_move, 450.f);
-    g_hook->SanitizeVec(mirror.left_move, 450.f);
-    g_hook->SanitizeVec(mirror.up_move, 450.f);
+    auto& hook = CreateMoveHook::Instance();
+    hook.SanitizeVec(mirror.forward_move, 450.f);
+    hook.SanitizeVec(mirror.left_move, 450.f);
+    hook.SanitizeVec(mirror.up_move, 450.f);
     mirror.view_angles.pitch = std::clamp(mirror.view_angles.pitch, -89.f, 89.f);
     if (!std::isfinite(mirror.view_angles.yaw)) mirror.view_angles.yaw = seed_angles.yaw;
     mirror.view_angles.yaw = NormalizeYaw(mirror.view_angles.yaw);
@@ -156,8 +161,6 @@ void __fastcall HookedCreateMove(void* input, int slot, bool active) {
         }
     }
 }
-
-} // namespace
 
 CreateMoveHook& CreateMoveHook::Instance() {
     static CreateMoveHook hook;
@@ -209,7 +212,6 @@ void CreateMoveHook::OnCreateMove(sdk::CUserCmd* cmd) {
     frame.view_angles = cmd->view_angles;
 
     features::Ragebot::Instance().Run(cmd);
-    features::Legitbot::Instance().Run(cmd);
     features::Antiaim::Instance().Run(cmd);
     features::Movement::Instance().Run(cmd);
     features::Misc::Instance().Run(cmd);
