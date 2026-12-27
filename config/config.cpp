@@ -34,10 +34,9 @@ void Config::SeedMenuDefaults() {
     SetBool(cfg::keys::kMiscUnlockLoadout, true);                 // Unlock loadout
     SetBool(cfg::keys::kMiscDisablePanoramaExtensions, true);     // Disable panorama UI extensions
     SetBool(cfg::keys::kMiscPanoramaExtensions, true);            // Panorama UI extensions
-    SetColor(cfg::keys::kMiscHitLogColor, Color{126, 211, 33, 255
-    SetBool(cfg::keys::kHotkeyListEnabled, true);
-});   // Log damage dealt
+    SetColor(cfg::keys::kMiscHitLogColor, Color{126, 211, 33, 255});   // Log damage dealt
     SetColor(cfg::keys::kMiscHurtLogColor, Color{255, 210, 50, 255});  // Log damage taken
+    SetBool(cfg::keys::kHotkeyListEnabled, true);                      // Hotkey list overlay
 }
 
 void Config::LoadDefaults() {
