@@ -2,6 +2,7 @@
 #include "config/config.hpp"
 #include "config/config_keys.hpp"
 #include "core/globals.hpp"
+#include "core/memory.hpp"
 #include "render/draw.hpp"
 #include "sdk/entity.hpp"
 #include "sdk/runtime.hpp"
