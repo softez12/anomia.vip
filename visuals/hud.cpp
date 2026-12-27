@@ -124,7 +124,7 @@ WatermarkSettings Hud::Watermark() const {
 HotkeyListSettings Hud::HotkeyList() const {
     HotkeyListSettings s;
     auto& cfg = Config::Instance();
-    s.enabled = cfg.GetBool(cfg::keys::kHotkeyListEnabled, false);
+    s.enabled = cfg.GetBool(cfg::keys::kHotkeyListEnabled, true); // shown by default like NL
     s.dynamic_header = cfg.GetBool(cfg::keys::kHotkeyListDynamicHeader, false);
     s.right_aligned = cfg.GetBool(cfg::keys::kHotkeyListRightAligned, false);
     s.style = cfg.GetInt(cfg::keys::kHotkeyListStyle, 0);
@@ -311,8 +311,9 @@ void Hud::Render() {
     if (hl.enabled) {
         auto& cfg = Config::Instance();
         struct Row {
-            std::string tag;
-            std::string name;
+            std::string tag;   // short label (DT/HC/MD/JB/DUCK) - shown as the row name
+            std::string icon;  // single letter drawn in the chip
+            std::string name;  // fallback full name for unmapped binds
             std::string value;
             bool on = false;
         };
@@ -330,28 +331,29 @@ void Hud::Render() {
                 return out;
             };
             if (k == cfg::keys::kRagebotDoubleTap) {
-                row.tag = "DT"; row.name = "Double tap";
+                row.tag = "DT"; row.icon = "D"; row.name = "DT";
             } else if (k == cfg::keys::kRagebotHitchanceOverride) {
-                row.tag = "HC"; row.name = "Hitchance";
+                row.tag = "HC"; row.icon = "H"; row.name = "HC";
                 char b[16]; std::snprintf(b, sizeof(b), "%.0f", cfg.GetFloat(cfg::keys::kRagebotHitchanceOverrideValue, 0.f));
                 row.value = b;
             } else if (k == cfg::keys::kRagebotMinDamageOverride) {
-                row.tag = "MD"; row.name = "Min damage";
+                row.tag = "MD"; row.icon = "M"; row.name = "MD";
                 char b[16]; std::snprintf(b, sizeof(b), "%.0f", cfg.GetFloat(cfg::keys::kRagebotMinDamageOverrideValue, 0.f));
                 row.value = b;
             } else if (k == cfg::keys::kRagebotDuckPeekAssist) {
-                row.tag = "DUCK"; row.name = "Duck peek";
+                row.tag = "DUCK"; row.icon = "D"; row.name = "DUCK";
             } else if (k == cfg::keys::kMovementJumpbug) {
-                row.tag = "JB"; row.name = "Jump bug";
+                row.tag = "JB"; row.icon = "J"; row.name = "JB";
             } else if (k == cfg::keys::kAntiaimHideShots) {
-                row.tag = "HS"; row.name = "Hide shots";
+                row.tag = "HS"; row.icon = "H"; row.name = "HS";
             } else if (k == cfg::keys::kRagebotEnabled) {
-                row.tag = "RAGE"; row.name = "Ragebot";
+                row.tag = "RAGE"; row.icon = "R"; row.name = "RAGE";
             } else if (k == cfg::keys::kMovementBunnyhop) {
-                row.tag = "BH"; row.name = "Bunny hop";
+                row.tag = "BH"; row.icon = "B"; row.name = "BH";
             } else {
                 row.tag = "*";
                 row.name = humanize(k);
+                row.icon = row.name.empty() ? "*" : std::string(1, row.name[0]);
             }
             row.on = bind.active && cfg.GetBoolRaw(k, false);
             if (row.value.empty()) row.value = row.on ? ">" : "o";
@@ -361,9 +363,9 @@ void Hud::Render() {
         if (!rows.empty()) {
             ImDrawList* dl = ImGui::GetForegroundDrawList();
             const ImVec2 disp = ImGui::GetIO().DisplaySize;
-            const float w = 172.f;
-            const float h = 24.f;
-            const float gap = 5.f;
+            const float w = 152.f;
+            const float h = 23.f;
+            const float gap = 4.f;
             float x = disp.x - w - 12.f;
             float y = 12.f;
             if (hl.x > 0.f) x = hl.x;
@@ -377,14 +379,18 @@ void Hud::Render() {
                 const ImVec2 mx(x + w, y + h);
                 dl->AddRectFilled(mn, mx, row.on ? bg_on : bg_off, 6.f);
                 dl->AddRect(mn, mx, IM_COL32(255, 255, 255, row.on ? 28 : 14), 6.f);
-                // Icon chip with the short tag.
-                const ImVec2 chip_mn(x + 5.f, y + 4.f);
-                const ImVec2 chip_mx(x + 5.f + (row.tag.size() > 2 ? 30.f : 20.f), y + h - 4.f);
-                dl->AddRectFilled(chip_mn, chip_mx, row.on ? accent : IM_COL32(52, 54, 60, 255), 4.f);
-                const ImVec2 tsz = ImGui::CalcTextSize(row.tag.c_str());
+                // Icon chip: small colored square with a single letter.
+                const ImVec2 chip_mn(x + 4.f, y + 3.f);
+                const ImVec2 chip_mx(chip_mn.x + 17.f, y + h - 3.f);
+                const bool hot = row.tag == "DT";
+                const ImU32 chip_col = !row.on ? IM_COL32(52, 54, 60, 255)
+                                       : hot ? IM_COL32(232, 92, 40, 255)
+                                             : accent;
+                dl->AddRectFilled(chip_mn, chip_mx, chip_col, 4.f);
+                const ImVec2 tsz = ImGui::CalcTextSize(row.icon.c_str());
                 dl->AddText(ImVec2((chip_mn.x + chip_mx.x) * 0.5f - tsz.x * 0.5f,
                                    (chip_mn.y + chip_mx.y) * 0.5f - tsz.y * 0.5f),
-                            row.on ? IM_COL32(10, 14, 6, 255) : dim, row.tag.c_str());
+                            row.on ? IM_COL32(12, 12, 12, 255) : dim, row.icon.c_str());
                 dl->AddText(ImVec2(chip_mx.x + 8.f, y + (h - ImGui::CalcTextSize(row.name.c_str()).y) * 0.5f),
                             row.on ? IM_COL32(240, 240, 244, 255) : dim, row.name.c_str());
                 const ImVec2 vsz = ImGui::CalcTextSize(row.value.c_str());

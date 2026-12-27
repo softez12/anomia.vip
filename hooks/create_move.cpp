@@ -167,17 +167,33 @@ void RunFeatureTickBody() {
 // disables the tick for the rest of the session (and logs it).
 void RunFeatureTick() {
     static volatile long s_last_ms = 0;
-    static volatile bool s_disabled = false;
-    if (s_disabled) return;
+    static volatile long s_skip_until_ms = 0;
+    static volatile long s_faults = 0;
+    static volatile long s_last_heartbeat_ms = 0;
+    if (s_faults >= 5) return; // gave up after repeated faults
     const long now = static_cast<long>(GetTickCount());
+    if (now < s_skip_until_ms) return;
     if (now - s_last_ms < 8) return; // ~125 Hz is plenty for input features
     s_last_ms = now;
     __try {
         RunFeatureTickBody();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        s_disabled = true;
-        Log::Error("error", "feature tick faulted (0x%08lx) - features disabled for this session",
-                   GetExceptionCode());
+        ++s_faults;
+        s_skip_until_ms = now + 500;
+        Log::Error("error", "feature tick faulted (0x%08lx) fault #%ld - backing off",
+                   GetExceptionCode(), s_faults);
+    }
+    // Heartbeat for diagnosis: what the tick actually sees right now.
+    if (now - s_last_heartbeat_ms >= 5000) {
+        s_last_heartbeat_ms = now;
+        auto& runtime = sdk::Runtime::Instance();
+        const auto& frame = Globals::Frame();
+        Log::Info("runtime",
+                  "heartbeat | resolved=%d pawn=%p ctrl=%p in_game=%d alive=%d hp=%d flags=0x%x "
+                  "vel=%.1f faults=%ld",
+                  runtime.resolved() ? 1 : 0, runtime.local_pawn(), runtime.local_controller(),
+                  frame.in_game ? 1 : 0, frame.alive ? 1 : 0, frame.local_health, frame.flags,
+                  frame.velocity, s_faults);
     }
 }
 

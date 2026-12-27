@@ -5,7 +5,36 @@
 #include "sdk/netvars_data.hpp"
 #include <cstdio>
 
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 namespace sdk {
+
+namespace {
+// Raw schema vtable calls are isolated: if the vtable layout guess is
+// wrong for this build, the call faults here instead of taking down the
+// whole feature tick. nullptr + faulted=true means "stop using schema".
+void* CallFindScope(void* fn, void* self, const char* module, int arg, bool& faulted) {
+    using Fn = void* (*)(void*, const char*, int);
+    __try {
+        return reinterpret_cast<Fn>(fn)(self, module, arg);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        faulted = true;
+        return nullptr;
+    }
+}
+
+void* CallFindClass(void* fn, void* self, const char* name, void** out, bool& faulted) {
+    using Fn = void* (*)(void*, const char*, void**);
+    __try {
+        return reinterpret_cast<Fn>(fn)(self, name, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        faulted = true;
+        return nullptr;
+    }
+}
+} // namespace
 
 Schema& Schema::Instance() {
     static Schema schema;
@@ -23,6 +52,7 @@ uint64_t Schema::Fnv1a(const char* text) {
 }
 
 bool Schema::Resolve() {
+    if (faulted_) return false;
     system_ = Interfaces::Instance().Get("SchemaSystem_001");
     if (!system_) {
         Log::Error("error", "schema | SchemaSystem_001 not loaded");
@@ -43,8 +73,13 @@ bool Schema::Resolve() {
         Log::Error("error", "schema | FindTypeScopeForModule slot invalid (vtable layout mismatch)");
         return false;
     }
-    auto find_scope = reinterpret_cast<FindScopeFn>(system_vtable[13]);
-    type_scope_ = find_scope(system_, "client.dll", 0);
+    bool call_faulted = false;
+    type_scope_ = CallFindScope(system_vtable[13], system_, "client.dll", 0, call_faulted);
+    if (call_faulted) {
+        faulted_ = true;
+        Log::Error("error", "schema | FindTypeScopeForModule faulted - schema disabled, using fallbacks");
+        return false;
+    }
     if (type_scope_ && !nl::mem::IsReadable(type_scope_, sizeof(void*))) {
         type_scope_ = nullptr;
     }
@@ -84,10 +119,21 @@ uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t
                            nl::mem::IsExecutable(scope_vtable[2]))
                               ? reinterpret_cast<FindClassFn>(scope_vtable[2])
                               : nullptr;
-        if (!find_class) type_scope_ = nullptr; // layout mismatch: stop trying
+        if (!find_class || faulted_) {
+            type_scope_ = nullptr; // layout mismatch: stop trying
+        }
         void* class_info = nullptr;
-        if (find_class && find_class(type_scope_, class_name, &class_info) && class_info &&
-            nl::mem::IsReadable(class_info, 0x38)) {
+        bool call_faulted = false;
+        void* found = find_class ? CallFindClass(reinterpret_cast<void*>(find_class), type_scope_,
+                                                 class_name, &class_info, call_faulted)
+                                 : nullptr;
+        if (call_faulted) {
+            faulted_ = true;
+            type_scope_ = nullptr;
+            cache_[hash] = fallback;
+            return fallback;
+        }
+        if (found && class_info && nl::mem::IsReadable(class_info, 0x38)) {
             const auto* info = static_cast<const SchemaClassInfo*>(class_info);
             for (uint16_t i = 0; i < info->field_count && info->fields; ++i) {
                 if (info->fields[i].name == field_name) {

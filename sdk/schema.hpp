@@ -44,6 +44,7 @@ public:
 private:
     void* system_ = nullptr;   // SchemaSystem_001 (schemasystem.dll, global 0x11089f0)
     void* type_scope_ = nullptr;
+    bool faulted_ = false;     // a raw vtable call faulted: layout mismatch, stop trying
     std::unordered_map<std::string, SchemaClass> classes_;
     std::unordered_map<uint64_t, uint32_t> cache_;
 };
