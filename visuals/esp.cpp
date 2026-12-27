@@ -57,8 +57,8 @@ void Esp::BuildBox(const sdk::Entity& entity, int index) {
     const float center_x = (top.x + bottom.x) * 0.5f;
 
     EspBox box;
-    box.top_left = {center_x - width * 0.5f, std::min(top.y, bottom.y)};
-    box.bottom_right = {center_x + width * 0.5f, std::max(top.y, bottom.y)};
+    box.top_left = {center_x - width * 0.5f, (std::min)(top.y, bottom.y)};
+    box.bottom_right = {center_x + width * 0.5f, (std::max)(top.y, bottom.y)};
     box.index = index;
     box.health = entity.health();
     box.armor = static_cast<int>(entity.armor());
