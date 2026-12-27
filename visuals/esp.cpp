@@ -66,7 +66,8 @@ void Esp::BuildBox(const sdk::Entity& entity, int index) {
     box.distance = (origin - Globals::Frame().local_origin).length();
     box.visible = true; // local build: no visibility trace available
     box.enemy = entity.is_enemy();
-    box.name = entity.name();
+    // name filled by Esp::Run from the controller (entity.name() would be
+    // a wasted schema lookup + string read, immediately overwritten).
     box.weapon = entity.weapon_name();
     boxes_.push_back(box);
 }

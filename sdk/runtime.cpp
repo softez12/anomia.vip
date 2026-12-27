@@ -366,7 +366,10 @@ void Runtime::RefreshLocal() {
             return nullptr;
         };
         if (s_pawn_handle_off >= 0) pawn = try_handle(static_cast<uint32_t>(s_pawn_handle_off));
-        if (!pawn) {
+        static unsigned long s_last_pawn_scan_ms = 0;
+        const unsigned long scan_now = static_cast<unsigned long>(GetTickCount());
+        if (!pawn && scan_now - s_last_pawn_scan_ms >= 250) {
+            s_last_pawn_scan_ms = scan_now;
             for (uint32_t off = 0x400; off <= 0x1400 && !pawn; off += 4) {
                 if (void* hit = try_handle(off)) {
                     s_pawn_handle_off = static_cast<int>(off);
@@ -428,9 +431,12 @@ bool Runtime::UpdateFrame() {
     // dump-relative neighbours look like life_state==0 and team in {2,3}.
     if (frame.in_game && frame.local_health == 0 && local_pawn_) {
         static unsigned long s_last_calib_ms = 0;
+        static int s_calib_attempts = 0;
         const unsigned long now_ms = static_cast<unsigned long>(GetTickCount());
-        if (now_ms - s_last_calib_ms >= 1000) {
+        const unsigned long calib_interval = s_calib_attempts < 20 ? 1000UL : 10000UL;
+        if (now_ms - s_last_calib_ms >= calib_interval) {
             s_last_calib_ms = now_ms;
+            ++s_calib_attempts;
 #ifdef NL_HAVE_DUMP_OFFSETS
             constexpr uint32_t kDeltaLife = dumpfb::kLifeState - dumpfb::kHealth;
             constexpr uint32_t kDeltaTeam = dumpfb::kTeamNum - dumpfb::kHealth;
