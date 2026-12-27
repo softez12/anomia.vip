@@ -30,12 +30,23 @@ jobs:
           cmake --build build --parallel 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
 
-      - name: Report errors on commit
+      - name: Report errors
         if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python ci/report_errors.py
+        shell: pwsh
+        run: |
+          $seen = @{}
+          $errs = Select-String -Path build.log -Pattern 'error C\d+|error LNK\d+|fatal error' -ErrorAction SilentlyContinue
+          foreach ($e in $errs) {
+            $line = $e.Line.Trim()
+            $line = $line.Replace("$PWD.Path\", "")
+            $line = $line.Replace("\", "/")
+            if (-not $seen.ContainsKey($line)) {
+              $seen[$line] = $true
+              Write-Output "::error::$line"
+            }
+            if ($seen.Count -ge 50) { break }
+          }
+          if ($seen.Count -eq 0) { Write-Output "::error::Build failed (no compiler error lines matched)" }
 
       - name: Upload DLL
         uses: actions/upload-artifact@v4
