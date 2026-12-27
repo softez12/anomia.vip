@@ -12,6 +12,8 @@
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
 
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
 namespace nl::render {
 
 namespace {
@@ -70,18 +72,18 @@ bool ImGuiLayer::Init(void* hwnd, void* device, void* context) {
     style.FrameBorderSize = 1.f;
     style.WindowPadding = ImVec2(0, 0);
     style.ItemSpacing = ImVec2(8, 4);
-    style.Colors[ImGuiCol_WindowBg] = IM_COL32(20, 20, 20, 255);
-    style.Colors[ImGuiCol_ChildBg] = IM_COL32(20, 20, 20, 255);
-    style.Colors[ImGuiCol_PopupBg] = IM_COL32(24, 24, 24, 255);
-    style.Colors[ImGuiCol_Border] = IM_COL32(42, 42, 42, 255);
-    style.Colors[ImGuiCol_FrameBg] = IM_COL32(32, 32, 32, 255);
-    style.Colors[ImGuiCol_FrameBgHovered] = IM_COL32(40, 40, 40, 255);
-    style.Colors[ImGuiCol_FrameBgActive] = IM_COL32(40, 40, 40, 255);
-    style.Colors[ImGuiCol_Text] = IM_COL32(228, 228, 228, 255);
-    style.Colors[ImGuiCol_CheckMark] = IM_COL32(115, 195, 35, 255);
-    style.Colors[ImGuiCol_SliderGrab] = IM_COL32(235, 235, 235, 255);
-    style.Colors[ImGuiCol_Header] = IM_COL32(52, 52, 52, 255);
-    style.Colors[ImGuiCol_HeaderHovered] = IM_COL32(64, 64, 64, 255);
+    style.Colors[ImGuiCol_WindowBg] = ImGui::ColorConvertU32ToFloat4(IM_COL32(20, 20, 20, 255));
+    style.Colors[ImGuiCol_ChildBg] = ImGui::ColorConvertU32ToFloat4(IM_COL32(20, 20, 20, 255));
+    style.Colors[ImGuiCol_PopupBg] = ImGui::ColorConvertU32ToFloat4(IM_COL32(24, 24, 24, 255));
+    style.Colors[ImGuiCol_Border] = ImGui::ColorConvertU32ToFloat4(IM_COL32(42, 42, 42, 255));
+    style.Colors[ImGuiCol_FrameBg] = ImGui::ColorConvertU32ToFloat4(IM_COL32(32, 32, 32, 255));
+    style.Colors[ImGuiCol_FrameBgHovered] = ImGui::ColorConvertU32ToFloat4(IM_COL32(40, 40, 40, 255));
+    style.Colors[ImGuiCol_FrameBgActive] = ImGui::ColorConvertU32ToFloat4(IM_COL32(40, 40, 40, 255));
+    style.Colors[ImGuiCol_Text] = ImGui::ColorConvertU32ToFloat4(IM_COL32(228, 228, 228, 255));
+    style.Colors[ImGuiCol_CheckMark] = ImGui::ColorConvertU32ToFloat4(IM_COL32(115, 195, 35, 255));
+    style.Colors[ImGuiCol_SliderGrab] = ImGui::ColorConvertU32ToFloat4(IM_COL32(235, 235, 235, 255));
+    style.Colors[ImGuiCol_Header] = ImGui::ColorConvertU32ToFloat4(IM_COL32(52, 52, 52, 255));
+    style.Colors[ImGuiCol_HeaderHovered] = ImGui::ColorConvertU32ToFloat4(IM_COL32(64, 64, 64, 255));
 
     ImFont* font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 13.f);
     if (!font) font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\verdana.ttf", 12.f);
