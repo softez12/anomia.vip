@@ -399,10 +399,19 @@ bool Runtime::UpdateFrame() {
     frame.local_health = local.health();
     frame.local_team = local.team();
     frame.local_armor = static_cast<int>(local.armor());
+    const Vec3 prev_origin = frame.local_origin; // for ground heuristic below
     frame.local_origin = local.origin();
     frame.local_eye = local.eye_position();
     frame.flags = local.flags();
     frame.on_ground = (frame.flags & 1) != 0;
+    if (frame.flags == 0 && frame.in_game) {
+        // Flags offset likely wrong on this build. Fallback heuristic:
+        // alive + no vertical velocity + barely moving origin = on ground.
+        // (Velocity is filled just below; use previous frame's values.)
+        const bool still = std::fabs(frame.velocity_z) < 8.f &&
+                           (frame.local_origin - prev_origin).length() < 0.5f;
+        frame.on_ground = frame.alive && still;
+    }
     const Vec3 vel = local.velocity();
     frame.velocity = vel.length_2d();
     frame.velocity_z = vel.z;
@@ -432,7 +441,7 @@ bool Runtime::UpdateFrame() {
             const auto* pawn = static_cast<const uint8_t*>(local_pawn_);
             for (uint32_t off = 0x100; off <= 0x1000; off += 4) {
                 const int hp = nl::mem::ReadSafe<int>(pawn + off, 0);
-                if (hp < 1 || hp > 100) continue;
+                if (hp != 100) continue; // full-hp only: dead players read 0 everywhere
                 const uint8_t life = nl::mem::ReadSafe<uint8_t>(pawn + off + kDeltaLife, 0xFF);
                 const uint8_t team = nl::mem::ReadSafe<uint8_t>(pawn + off + kDeltaTeam, 0);
                 if (life == 0 && (team == 2 || team == 3)) {

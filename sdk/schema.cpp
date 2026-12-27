@@ -102,10 +102,27 @@ const SchemaField* Schema::FindField(const char* class_name, const char* field_n
     return it == cls->fields.end() ? nullptr : &it->second;
 }
 
+namespace {
+// Allocation-free cache key (same FNV-1a hash as Fnv1a over "cls::field").
+// Offset() is called for every field read on every tick - building a
+// std::string key per call was a measurable source of frame hitches.
+uint64_t HashKey(const char* cls, const char* field) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    auto mix = [&h](char c) {
+        h ^= static_cast<unsigned char>(c);
+        h *= 0x100000001b3ull;
+    };
+    for (const char* p = cls; *p; ++p) mix(*p);
+    mix(':');
+    mix(':');
+    for (const char* p = field; *p; ++p) mix(*p);
+    return h;
+}
+} // namespace
+
 uint32_t Schema::Offset(const char* class_name, const char* field_name, uint32_t fallback) {
     if (!class_name || !field_name) return fallback;
-    const std::string key = std::string(class_name) + "::" + field_name;
-    const uint64_t hash = Fnv1a(key.c_str());
+    const uint64_t hash = HashKey(class_name, field_name);
     auto cached = cache_.find(hash);
     if (cached != cache_.end()) return cached->second;
 
@@ -156,8 +173,7 @@ void Schema::SetTrusted(bool trusted) {
 
 void Schema::ForceOffset(const char* class_name, const char* field_name, uint32_t offset) {
     if (!class_name || !field_name) return;
-    const std::string key = std::string(class_name) + "::" + field_name;
-    cache_[Fnv1a(key.c_str())] = offset;
+    cache_[HashKey(class_name, field_name)] = offset;
 }
 
 bool Schema::Dump(const char* path) const {

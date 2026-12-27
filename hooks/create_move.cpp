@@ -149,6 +149,18 @@ void RunFeatureTickBody() {
 
     ApplyButtons(mirror.buttons, seed_buttons);
 
+    // Direct bunnyhop: if the feature is on and we're grounded, pulse jump
+    // immediately. Belt-and-suspenders next to Movement::RunBunnyhop so a
+    // mirror/button-sync quirk can never silently eat the jump.
+    {
+        auto& cfg2 = Config::Instance();
+        if (cfg2.GetBool(cfg::keys::kMovementBunnyhop, false) && frame.alive && frame.on_ground &&
+            !KeyDown(VK_SPACE)) {
+            SendKey(VK_SPACE, true);
+            SendKey(VK_SPACE, false);
+        }
+    }
+
     // View angles: apply the aim delta as relative mouse motion. Skipped
     // while antiaim is enabled — its angles are meant to be fake-only and
     // rotating the real view would just spin the camera.
@@ -170,17 +182,17 @@ void RunFeatureTick() {
     static volatile long s_skip_until_ms = 0;
     static volatile long s_faults = 0;
     static volatile long s_last_heartbeat_ms = 0;
-    if (s_faults >= 5) return; // gave up after repeated faults
     const long now = static_cast<long>(GetTickCount());
-    if (now < s_skip_until_ms) return;
-    if (now - s_last_ms < 8) return; // ~125 Hz is plenty for input features
+    if (now < s_skip_until_ms) return; // backing off after a fault
+    if (now - s_last_ms < 33) return; // ~30 Hz: heavy entity scans at 125 Hz caused the lag
     s_last_ms = now;
     __try {
         RunFeatureTickBody();
+        s_faults = 0; // healthy tick: forgive earlier faults
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ++s_faults;
-        s_skip_until_ms = now + 500;
-        Log::Error("error", "feature tick faulted (0x%08lx) fault #%ld - backing off",
+        s_skip_until_ms = now + 2000;
+        Log::Error("error", "feature tick faulted (0x%08lx) fault #%ld - retry in 2s",
                    GetExceptionCode(), s_faults);
     }
     // Heartbeat for diagnosis: what the tick actually sees right now.
