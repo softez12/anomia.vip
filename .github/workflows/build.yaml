@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -53,3 +55,12 @@ jobs:
         with:
           name: anomia-dll
           path: build/**/*.dll
+
+      - name: Publish release DLL (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/*.dll --title "anomia build $GITHUB_RUN_NUMBER" --notes "Local/offline build. Press INSERT in game for the menu. See README.md." --target "$GITHUB_SHA"

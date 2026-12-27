@@ -23,7 +23,7 @@ namespace nl::menu {
 namespace {
 
 constexpr float kWindowW = 760.f;
-constexpr float kWindowH = 540.f;
+constexpr float kWindowH = 584.f;
 constexpr float kTopbarH = 40.f;
 constexpr float kPadX = 20.f;
 constexpr float kColW = 348.f;
