@@ -6,6 +6,10 @@
 
 namespace nl::features {
 
+namespace {
+constexpr int kInDuck = 1 << 2;
+} // namespace
+
 NlMovement& NlMovement::Instance() {
     static NlMovement movement;
     return movement;
@@ -14,13 +18,19 @@ NlMovement& NlMovement::Instance() {
 void NlMovement::Run(sdk::CUserCmd* cmd) {
     if (!cmd) return;
     auto& cfg = Config::Instance();
-    active_ = cfg.GetBool(cfg::keys::kNlMovementAirStrafe, false);
-    if (!active_) return;
     const auto& frame = Globals::Frame();
+    active_ = false;
+
+    if (cfg.GetBool(cfg::keys::kNlMovementCrouchInAir, false) && !frame.on_ground) {
+        cmd->buttons |= kInDuck;
+        active_ = true;
+    }
+    if (!cfg.GetBool(cfg::keys::kNlMovementAirStrafe, false)) return;
     if (frame.on_ground) return;
     const float yaw = cmd->view_angles.yaw * 3.14159265f / 180.f;
     cmd->forward_move = Vec3{std::cos(yaw), std::sin(yaw), 0.f};
     cmd->left_move = Vec3{-std::sin(yaw), std::cos(yaw), 0.f};
+    active_ = true;
 }
 
 } // namespace nl::features

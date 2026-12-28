@@ -2,12 +2,14 @@ name: build-dll
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, arena/c8c9ea58-anomia-vip ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -20,14 +22,48 @@ jobs:
       - name: Setup CMake
         uses: lukka/get-cmake@latest
 
+      - name: Refresh game offsets dump
+        run: python ci/gen_offsets.py
+
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --parallel
+        shell: bash
+        run: |
+          set +e
+          cmake --build build --parallel 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+
+      - name: Report errors
+        if: failure()
+        shell: pwsh
+        run: |
+          $seen = @{}
+          $errs = Select-String -Path build.log -Pattern 'error C\d+|error LNK\d+|fatal error' -ErrorAction SilentlyContinue
+          foreach ($e in $errs) {
+            $line = $e.Line.Trim()
+            $line = $line.Replace("$PWD.Path\", "")
+            $line = $line.Replace("\", "/")
+            if (-not $seen.ContainsKey($line)) {
+              $seen[$line] = $true
+              Write-Output "::error::$line"
+            }
+            if ($seen.Count -ge 50) { break }
+          }
+          if ($seen.Count -eq 0) { Write-Output "::error::Build failed (no compiler error lines matched)" }
 
       - name: Upload DLL
         uses: actions/upload-artifact@v4
         with:
           name: anomia-dll
           path: build/**/*.dll
+
+      - name: Publish release DLL (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/*.dll --title "anomia build $GITHUB_RUN_NUMBER" --notes "Local/offline build. Press INSERT in game for the menu. See README.md." --target "$GITHUB_SHA"

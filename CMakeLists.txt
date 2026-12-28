@@ -31,10 +31,19 @@ file(GLOB_RECURSE SOURCES
     "visuals/*.cpp"
 )
 
-add_library(anomia SHARED ${SOURCES})
+# Dear ImGui 1.91.8 (vendored in third_party/imgui) — DX11/Win32 backends.
+set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/imgui)
+file(GLOB IMGUI_SOURCES
+    "${IMGUI_DIR}/*.cpp"
+    "${IMGUI_DIR}/backends/*.cpp"
+)
+
+add_library(anomia SHARED ${SOURCES} ${IMGUI_SOURCES})
 
 target_include_directories(anomia PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
 )
 
 target_link_libraries(anomia PRIVATE
